@@ -17,7 +17,11 @@
 | 9 | Releaser 建/删 `v*` 标签（version-tags 的 Always bypass） | ✅ 生效 |
 | 10 | 非 `v*` 前缀的标签不受任何规则集限制 | ✅（符合设计：规则只护 `v*`） |
 | 11 | **bypass 能否豁免「合并方式」规则** | ❌ **不能**（见下） |
-| 12 | 非 team Member 的反例（不能合 master、不能建 `v*` 标签） | ⏸ 未验证（无第二账号可用） |
+| 12 | 非 team Member 的反例：PR 4 对 awp9835 显示 Review required、合并按钮灰置（无 bypass 复选框） | ✅ |
+| 13 | 非 team Member 创建 `v9.9.9-probe` 标签（网页 Release 流程） | ✅ 被拒（Restrict creations） |
+| 14 | 修订后的 develop（允许 squash+merge）：back-merge PR 以 **Create a merge commit** 由 Releaser 合入 | ✅ `59f2214`，双亲 |
+| 15 | **祖先校验**：develop 包含 `v1.0.0` 所指提交作为祖先（`finish` 第二段的判据） | ✅ `git merge-base --is-ancestor` 通过 |
+| 16 | 非 team Member 对 master 探针 PR（合并按钮禁用） | ⏳ 探针分支重置到 master 后待 awp9835 复核一次 |
 
 ## 关键发现：bypass 豁免不了合并方式（ADR 0005 修订）
 
@@ -38,6 +42,8 @@ back-merge PR（master → develop）无法以 merge commit 合入只许 squash 
 2. **规则集在网页上默认是 Disabled**。六条规则集建完若不逐个拨到 Active，`doctor` 只会说"没有生效的规则集"。已在 `doctor` 增加 `rulesets.<branch>.disabled` 检查，点名"存在但被禁用"的规则集。
 3. **规则集支持 JSON 导入**。采用方不要再手填：引擎仓库 `templates/rulesets/` 提供 5 份可直接导入的模板（`enforcement: "active"`，team 数字 id 需替换，`init` 将自动替换）。
 4. **squash 提交主题 = PR 标题 + ` (#PR号)`**。默认标题以 `(#Issue号)` 结尾时，develop 上的主题形如 `feat: xxx (#1) (#2)`；阶段 4 的变更日志生成要按此解析。
+5. **规则集导入会自动补 rebase**。导入 JSON 里 `allowed_merge_methods` 写 `["squash","merge"]`，导入后变成 `["merge","squash","rebase"]`——导入不忠实，需要导入后核对（doctor 会抓到）。
+6. **规则集 API 会把省略的合并方式"具体化"**。PUT/POST 的 pull_request 规则若不带 `allowed_merge_methods`，服务器补全为仓库启用的全部方式（含 rebase）。所以 develop 上每条 pull_request 规则都必须显式写 `["squash","merge"]`；`templates/rulesets/` 已全部显式化。
 
 ## 附带结论
 
@@ -45,7 +51,6 @@ back-merge PR（master → develop）无法以 merge commit 合入只许 squash 
 - 推送含 `.github/workflows/*` 的提交需要 gh token 的 `workflow` scope（已写入 README 前置条件）。
 - Windows 环境的终端工具不走系统代理：gh/git/curl 需要 `HTTPS_PROXY` 指向本机代理，直连 github.com 会被间歇性掐断（另见 DNS 污染）。
 
-## 未验证项（留待有第二位成员时）
+## 未验证项
 
-- 非 team Member 合并 master 的 PR 被拒（Restrict updates）；
-- 非 team Member 创建 `v*` 标签被拒（Restrict creations）。
+- 非 team Member 对 master 探针 PR 的复核（探针分支重建在 master 上消除冲突后，待 awp9835 最后看一眼）。除此之外，设计在真 GitHub 上的全部机制均已验证或按预期失败。

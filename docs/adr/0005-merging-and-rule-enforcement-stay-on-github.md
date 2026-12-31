@@ -18,5 +18,5 @@
 据此修订（替代上面第一条的后半句）：
 
 - develop 的规则改为允许 squash 与 merge commit，禁止 rebase。用哪种是约定：工作分支以 squash 落地，back-merge 以 merge commit 落地；`release finish` 会校验 develop 包含 Tag 所指的提交作为祖先，合错了（比如误用 squash）就拒绝收尾——补救办法是再开一个 back-merge PR 正确合并，可恢复。
-- 「仅 squash」单独成规则集的做法废除；合并方式规则并入 develop-core。develop-approvals 及其 Releaser bypass 保留（已验证：Releaser 可以在零批准的情况下合并 develop 上的 PR）。
+- 「仅 squash」单独成规则集的做法废除；合并方式规则并入 develop-core。develop-approvals 及其 Releaser bypass 保留（已验证：Releaser 可以在零批准的情况下合并 develop 上的 PR）。规则集 API 会把省略的合并方式补全为仓库启用的全部方式（含 rebase），所以 develop 上每条 pull_request 规则都必须显式写出 squash 与 merge。
 - back-merge 仍由人在 GitHub 网页上用合并框里的 **Create a merge commit** 合并，Engine 依旧没有合并命令。

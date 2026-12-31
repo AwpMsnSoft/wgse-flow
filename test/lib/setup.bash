@@ -65,7 +65,7 @@ EOF
   cat > "$FAKE_GH_HOME/rulesets/2.json" <<'EOF'
 {"id":2,"target":"branch","conditions":{"ref_name":{"include":["refs/heads/develop"]}},
  "bypass_actors":[{"actor_id":777,"actor_type":"Team","bypass_mode":"pull_request"}],
- "rules":[{"type":"pull_request","parameters":{"required_approving_review_count":1}}]}
+ "rules":[{"type":"pull_request","parameters":{"required_approving_review_count":1,"allowed_merge_methods":["squash","merge"]}}]}
 EOF
   cat > "$FAKE_GH_HOME/rulesets/3.json" <<'EOF'
 {"id":3,"target":"branch","conditions":{"ref_name":{"include":["refs/heads/master"]}},

@@ -13,7 +13,10 @@ cannot land either (the smoke test hit exactly this on 2026-12-31).
    back-merge impossible.
 2. `develop-approvals.json` — one approval required on develop, with a Releaser-team
    bypass (for pull requests only), so a Releaser can land the back-merge without
-   waiting for a review.
+   waiting for a review. It repeats the squash-and-merge list on purpose: the ruleset
+   API fills an omitted `allowed_merge_methods` with every method the repository
+   enables, rebase included, so every `pull_request` rule on develop must state the
+   list explicitly.
 3. `master-core.json` — merge-commit-only landing on master, required check, force
    pushes and deletions blocked. No bypass: this binds Releasers too.
 4. `master-releasers-only.json` — only the Releaser team may update master.

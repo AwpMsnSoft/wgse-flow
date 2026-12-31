@@ -98,7 +98,7 @@ Contributor 是提交改动的任何人。其中对仓库有写权限的叫 Memb
 | 规则集 | 目标 | 规则 | bypass |
 |---|---|---|---|
 | `develop-core` | develop | 要求 PR；要求状态检查 `wgse-flow/check`；合并方式限 squash 与 merge（禁 rebase）；禁止 force-push；禁止删除 | 无 |
-| `develop-approvals` | develop | 要求 PR，以及 N 个批准 | Releaser team，仅限 PR |
+| `develop-approvals` | develop | 要求 PR，以及 N 个批准；合并方式同样显式限 squash 与 merge | Releaser team，仅限 PR |
 | `master-core` | master | 要求 PR，合并方式仅 merge commit；要求状态检查；禁止 force-push；禁止删除 | 无 |
 | `master-releasers-only` | master | Restrict updates | Releaser team，仅限 PR |
 | `version-tags` | 名为 `v*` 的 Tag | Restrict creations、Restrict updates、Restrict deletions | Releaser team，Always |
