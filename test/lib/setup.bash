@@ -29,13 +29,14 @@ export GIT_AUTHOR_EMAIL="wgse-flow-test@example.com"
 export GIT_COMMITTER_NAME="$GIT_AUTHOR_NAME"
 export GIT_COMMITTER_EMAIL="$GIT_AUTHOR_EMAIL"
 
-# wf_world GOOD|BAD_DEFAULT_BRANCH|MISSING_RULESETS|...: write a fake-gh world.
+# wf_world GOOD|BAD_DEFAULT_BRANCH|USER_OWNED|DISABLED|...: write a fake-gh world.
 wf_world() {
   local variant=$1
-  local default_branch="develop" viewer="WRITE" owner_type="Organization"
+  local default_branch="develop" viewer="WRITE" owner_type="Organization" enforcement="active"
   case $variant in
     BAD_DEFAULT_BRANCH) default_branch="master" ;;
     USER_OWNED) owner_type="User" ;;
+    DISABLED) enforcement="disabled" ;;
   esac
   cat > "$FAKE_GH_HOME/repo.json" <<EOF
 {"nameWithOwner":"acme/vn-engine","defaultBranchRef":{"name":"$default_branch"},"viewerPermission":"$viewer"}
@@ -43,21 +44,20 @@ EOF
   cat > "$FAKE_GH_HOME/repo-api.json" <<EOF
 {"owner":{"type":"$owner_type"},"allow_merge_commit":true,"allow_squash_merge":true,"allow_rebase_merge":true}
 EOF
-  cat > "$FAKE_GH_HOME/rulesets.json" <<'EOF'
+  cat > "$FAKE_GH_HOME/rulesets.json" <<EOF
 [
- {"id":1,"name":"develop-core","target":"branch","enforcement":"active"},
- {"id":2,"name":"develop-squash-only","target":"branch","enforcement":"active"},
- {"id":3,"name":"develop-approvals","target":"branch","enforcement":"active"},
- {"id":4,"name":"master-core","target":"branch","enforcement":"active"},
- {"id":5,"name":"master-releasers-only","target":"branch","enforcement":"active"},
- {"id":6,"name":"version-tags","target":"tag","enforcement":"active"}
+ {"id":1,"name":"develop-core","target":"branch","enforcement":"$enforcement"},
+ {"id":2,"name":"develop-approvals","target":"branch","enforcement":"$enforcement"},
+ {"id":3,"name":"master-core","target":"branch","enforcement":"$enforcement"},
+ {"id":4,"name":"master-releasers-only","target":"branch","enforcement":"$enforcement"},
+ {"id":5,"name":"version-tags","target":"tag","enforcement":"$enforcement"}
 ]
 EOF
   mkdir -p "$FAKE_GH_HOME/rulesets"
   cat > "$FAKE_GH_HOME/rulesets/1.json" <<'EOF'
 {"id":1,"target":"branch","conditions":{"ref_name":{"include":["refs/heads/develop"]}},
  "rules":[
-   {"type":"pull_request","parameters":{"allowed_merge_methods":["squash"],"required_approving_review_count":0}},
+   {"type":"pull_request","parameters":{"allowed_merge_methods":["squash","merge"],"required_approving_review_count":0}},
    {"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"wgse-flow/check"}]}},
    {"type":"non_fast_forward"},
    {"type":"deletion"}]}
@@ -65,28 +65,23 @@ EOF
   cat > "$FAKE_GH_HOME/rulesets/2.json" <<'EOF'
 {"id":2,"target":"branch","conditions":{"ref_name":{"include":["refs/heads/develop"]}},
  "bypass_actors":[{"actor_id":777,"actor_type":"Team","bypass_mode":"pull_request"}],
- "rules":[{"type":"pull_request","parameters":{"allowed_merge_methods":["squash"],"required_approving_review_count":1}}]}
+ "rules":[{"type":"pull_request","parameters":{"required_approving_review_count":1}}]}
 EOF
   cat > "$FAKE_GH_HOME/rulesets/3.json" <<'EOF'
-{"id":3,"target":"branch","conditions":{"ref_name":{"include":["refs/heads/develop"]}},
- "bypass_actors":[{"actor_id":777,"actor_type":"Team","bypass_mode":"pull_request"}],
- "rules":[{"type":"pull_request","parameters":{"allowed_merge_methods":["squash"],"required_approving_review_count":1}}]}
-EOF
-  cat > "$FAKE_GH_HOME/rulesets/4.json" <<'EOF'
-{"id":4,"target":"branch","conditions":{"ref_name":{"include":["refs/heads/master"]}},
+{"id":3,"target":"branch","conditions":{"ref_name":{"include":["refs/heads/master"]}},
  "rules":[
    {"type":"pull_request","parameters":{"allowed_merge_methods":["merge"],"required_approving_review_count":0}},
    {"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"wgse-flow/check"}]}},
    {"type":"non_fast_forward"},
    {"type":"deletion"}]}
 EOF
-  cat > "$FAKE_GH_HOME/rulesets/5.json" <<'EOF'
-{"id":5,"target":"branch","conditions":{"ref_name":{"include":["refs/heads/master"]}},
+  cat > "$FAKE_GH_HOME/rulesets/4.json" <<'EOF'
+{"id":4,"target":"branch","conditions":{"ref_name":{"include":["refs/heads/master"]}},
  "bypass_actors":[{"actor_id":777,"actor_type":"Team","bypass_mode":"pull_request"}],
  "rules":[{"type":"update"}]}
 EOF
-  cat > "$FAKE_GH_HOME/rulesets/6.json" <<'EOF'
-{"id":6,"target":"tag","conditions":{"ref_name":{"include":["v*"]}},
+  cat > "$FAKE_GH_HOME/rulesets/5.json" <<'EOF'
+{"id":5,"target":"tag","conditions":{"ref_name":{"include":["v*"]}},
  "bypass_actors":[{"actor_id":777,"actor_type":"Team","bypass_mode":"always"}],
  "rules":[{"type":"creation"},{"type":"update"},{"type":"deletion"}]}
 EOF

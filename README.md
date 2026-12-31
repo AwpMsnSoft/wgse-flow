@@ -26,7 +26,9 @@ runs. If that directory is not on your PATH yet, the installer prints the exact 
 add. `./install.sh --system` additionally writes a launcher into `$(git --exec-path)`
 (mostly needs admin rights on Windows).
 
-Requirements at runtime: bash 3.2+, git, and the GitHub CLI (`gh`) — no jq.
+Requirements at runtime: bash 3.2+, git, and the GitHub CLI (`gh`) 2.53 or newer — no
+jq. Pushing commits that add or change `.github/workflows/*` also requires a gh token
+with the `workflow` scope (`gh auth refresh -h github.com -s workflow`).
 
 ## Usage (stage 1)
 

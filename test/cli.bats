@@ -3,7 +3,7 @@ load 'lib/setup'
 @test "--version prints the engine version" {
   run git wgse-flow --version
   [ "$status" -eq 0 ]
-  [ "${lines[0]}" = "wgse-flow 0.1.0" ]
+  [ "${lines[0]}" = "wgse-flow 0.2.0" ]
 }
 
 @test "--version --json prints one JSON object on stdout" {
@@ -11,7 +11,7 @@ load 'lib/setup'
   [ "$status" -eq 0 ]
   [ "$(jq -r .ok <<<"$output")" = "true" ]
   [ "$(jq -r .command <<<"$output")" = "version" ]
-  [ "$(jq -r .version <<<"$output")" = "0.1.0" ]
+  [ "$(jq -r .version <<<"$output")" = "0.2.0" ]
   [ "$(jq -r .next <<<"$output")" = "null" ]
 }
 

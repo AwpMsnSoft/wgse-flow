@@ -97,18 +97,17 @@ Contributor 是提交改动的任何人。其中对仓库有写权限的叫 Memb
 
 | 规则集 | 目标 | 规则 | bypass |
 |---|---|---|---|
-| `develop-core` | develop | 要求 PR；要求状态检查 `wgse-flow/check`；禁止 force-push；禁止删除 | 无 |
+| `develop-core` | develop | 要求 PR；要求状态检查 `wgse-flow/check`；合并方式限 squash 与 merge（禁 rebase）；禁止 force-push；禁止删除 | 无 |
 | `develop-approvals` | develop | 要求 PR，以及 N 个批准 | Releaser team，仅限 PR |
-| `develop-squash-only` | develop | 要求 PR，合并方式仅 squash | Releaser team，仅限 PR |
 | `master-core` | master | 要求 PR，合并方式仅 merge commit；要求状态检查；禁止 force-push；禁止删除 | 无 |
 | `master-releasers-only` | master | Restrict updates | Releaser team，仅限 PR |
-| `version-tags` | 名为 `v*` 的 Tag | Restrict creations、Restrict updates、Restrict deletions | Releaser team |
+| `version-tags` | 名为 `v*` 的 Tag | Restrict creations、Restrict updates、Restrict deletions | Releaser team，Always |
 
-规则拆成这么多份，是因为 bypass 按规则集整体生效：想让 Releaser 越过某一条规则，就得把那条规则单独拿出来。「仅限 PR」是 bypass 的一种模式，处于其中的成员仍然必须通过 PR 改动分支，只是可以越过该规则集里的规则。这正是 back-merge 需要的：它开向只许 squash 的 develop，却必须以 merge commit 合入（ADR 0001、ADR 0005）。
+规则为什么这样拆：bypass 按规则集整体生效，想让 Releaser 越过某条规则，那条规则就得单独成集。「仅限 PR」是 bypass 的一种模式，处于其中的成员仍必须通过 PR 改动分支，只是可以越过该规则集里的规则——develop-approvals 需要它，Releaser 合并 back-merge 时不必再等一个批准（已验证）。
 
-`master-releasers-only` 与 `version-tags` 是两层权限的来源：不在那个 team 里的 Member 即使有写权限，也动不了 master、建不了版本 Tag。「所需批准数」与「仅 squash」各自单独成规则集并对 Releaser 设 bypass，是已定的裁定（ADR 0005）：Releaser 合并 back-merge 时不必再等一个批准。批准数由项目自己定，引擎不读它。
+一个来自真机冒烟的重要事实（ADR 0005 修订）：**bypass 豁免不了「合并方式」规则**。网页的 bypass 按钮固定为规则允许的方法，API 同样拒绝其它方法。所以 develop 不设「仅 squash」：squash 用于工作分支是约定，由 `doctor` 与 `release finish` 的祖先校验兜底；back-merge 由人在网页合并框里选 **Create a merge commit**。master 的「仅 merge commit」没有 bypass，对 Releaser 也生效（均已验证）。
 
-规则集只对组织名下的仓库可用：公共仓库在 GitHub Free 的组织下就有，私有仓库需要 Team 或 Enterprise 计划。
+`master-releasers-only` 与 `version-tags` 是两层权限的来源：不在那个 team 里的 Member 即使有写权限，也动不了 master、建不了版本 Tag。规则集模板放在引擎仓库的 `templates/rulesets/` 下，采用方直接导入，team 的数字 id 需替换（`init` 会自动替换）。规则集只对组织名下的仓库可用：公共仓库在 GitHub Free 的组织下就有，私有仓库需要 Team 或 Enterprise 计划。
 
 ## 4. 引擎的结构
 
@@ -208,7 +207,7 @@ Issue 编号缺省时，交互式列出未认领的开放 Issue 供选择；非�
 
 `release finish` 与 `hotfix finish` 都只由 Releaser 执行，分两段，由现场状态判断当前在哪一段。
 
-第一段的前置：Release（或 Hotfix）的 PR 已在 GitHub 上合并。步骤：取回并同步 master；验证这次合并是真 merge——Release 分支的头必须是 master 的祖先，否则拒绝并给出恢复指引（ADR 0001）；在 master 上打附注 Tag，Hotfix 在此计算 Version（最新 Tag 的 patch 位加一）并沿用 Release Name；推送 Tag；从 git 历史生成变更日志（上一个 Tag 之后、本次切点之前 develop 上 first-parent 的非合并提交；Hotfix 则是分支上自己的提交），逐条核对提交主题是否符合 Conventional Commits，不合的列为警告；创建草稿 GitHub Release，标题 `vX.Y.Z <Name>`；开出 back-merge 的 PR（head 为 master，base 为 develop，标题 `release: back-merge vX.Y.Z`），开出之前先用三方合并预演确认无冲突。然后停下，退出码 5，打印「在 GitHub 上用 merge commit 合并 back-merge PR，然后再次运行 finish」。
+第一段的前置：Release（或 Hotfix）的 PR 已在 GitHub 上合并。步骤：取回并同步 master；验证这次合并是真 merge——Release 分支的头必须是 master 的祖先，否则拒绝并给出恢复指引（ADR 0001）；在 master 上打附注 Tag，Hotfix 在此计算 Version（最新 Tag 的 patch 位加一）并沿用 Release Name；推送 Tag；从 git 历史生成变更日志（上一个 Tag 之后、本次切点之前 develop 上 first-parent 的非合并提交；Hotfix 则是分支上自己的提交），逐条核对提交主题是否符合 Conventional Commits，不合的列为警告；创建草稿 GitHub Release，标题 `vX.Y.Z <Name>`；开出 back-merge 的 PR（head 为 master，base 为 develop，标题 `release: back-merge vX.Y.Z`），开出之前先用三方合并预演确认无冲突。然后停下，退出码 5，打印「在 GitHub 上用 Create a merge commit 合并 back-merge PR（不要选 squash），然后再次运行 finish」。
 
 第二段的前置：back-merge 的 PR 已合并。步骤：验证 develop 现在包含 Tag 所指的提交作为祖先，squash 的 back-merge 过不了这一关；删除 Release（或 Hotfix）分支的本地与远端；Hotfix 确保 Issue 已关闭。完成。
 
@@ -302,7 +301,7 @@ CI：`check` 工作流按 `engine.min_version` 固定引擎版本安装，权限
 |---|---|---|
 | Windows 上 git.exe 能否执行带 shebang 的 `git-` 脚本 | PowerShell 里 `git wgse-flow` 调不起来 | 实现的第一步就在你的机器上验证；不行则补一个三行的转发器 |
 | `$(git --exec-path)` 在 Windows 通常要管理员权限才能写 | 安装失败 | 默认退到用户目录的 PATH 位置，同上验证 |
-| 规则集 bypass 与合并方式限制的配合 | back-merge 无法以 merge commit 合入 | 真实仓库冒烟；退路是 Releaser 在合并框里手选并确认 |
+| 规则集 bypass 与合并方式限制的配合 | back-merge 无法以 merge commit 合入 | **冒烟已证实此风险成真**：bypass 豁免不了合并方式规则。处置：develop 允许 squash 与 merge（禁 rebase），squash 靠约定加 `finish` 的祖先校验兜底（ADR 0005 修订） |
 | gh 版本差异 | 个别选项不可用 | `doctor` 报告版本；实现只用长期稳定的选项 |
 | 合并机制的补测未做 | ADR 0001 只声称已实测的部分 | 沙盒恢复后先跑，再固化成测试 |
 | MSYS 路径转换 | 以斜杠开头的参数被改写 | 探针显示 PowerShell 到 git 到 bash 这一层不改写；引擎内部仍遵守「没有以斜杠开头的参数」，路径参数一律用相对路径，测试覆盖 |
@@ -320,7 +319,7 @@ CI：`check` 工作流按 `engine.min_version` 固定引擎版本安装，权限
 
 每个阶段结束都交你评审，再进入下一阶段。
 
-阶段 1 于 2026-12-31 完成：入口、core、pure、doctor、install.sh 与测试套件（现为 43 项，含六组合并回归），工具仓库就是本设计文档所在的目录。完成标志里「在你的机器上从 PowerShell 调通」已于同日验证（PowerShell、cmd、Git Bash 三处）。测试套件此前只在 Linux 沙盒里跑过；在 Windows 上首跑还需要 jq 与 bats-core。
+阶段 1 于 2026-12-31 完成：入口、core、pure、doctor、install.sh 与测试套件，完成标志（PowerShell 调通、测试就位）当日验证；测试套件随后在 GitHub CI 的三个平台全绿，其中 macOS 在自带 bash 3.2.57 上运行。阶段 2 前的 P2 真机冒烟同日完成，报告见 `docs/smoke.md`；它证伪了 bypass 对合并方式的效力，ADR 0005 据此修订，doctor 的规则集检查与 `templates/rulesets/` 导入模板随之更新。
 
 ## 12. 评审记录
 

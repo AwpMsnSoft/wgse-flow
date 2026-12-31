@@ -291,21 +291,24 @@ wf_ruleset_has_releaser_bypass() {
   return 0
 }
 
-# wf_scan_branch_rulesets BRANCH DEFAULT_BRANCH: walk the active branch rulesets that
-# cover BRANCH and collect what they enforce into SCAN_* variables.
+# wf_scan_branch_rulesets BRANCH DEFAULT_BRANCH: walk the branch rulesets that cover
+# BRANCH and collect what they enforce into SCAN_* variables. Rulesets that exist but
+# are not active are remembered by name in SCAN_DISABLED so doctor can point at them.
 wf_scan_branch_rulesets() {
   local branch=$1 default_branch=$2
-  local list="" rs_id rs_target rs_source line detail_json
+  local list="" rs_id rs_target rs_enf rs_name line detail_json
   SCAN_PR=0; SCAN_MERGE=""; SCAN_APPROVALS=""
   SCAN_STATUS=0; SCAN_CONTEXTS=""; SCAN_NFF=0; SCAN_DEL=0; SCAN_UPDATE=0
-  SCAN_SQUASH_BYPASS=0; SCAN_UPDATE_BYPASS=0; SCAN_UNVERIFIABLE=0
-  wf_capture list gh api "repos/{owner}/{repo}/rulesets?per_page=100" --paginate --jq '[.[] | select(.enforcement=="active" or .enforcement=="enabled") | ((.id|tostring) + "\t" + .target + "\t" + (.source_type // "?"))] | join("\n")' || {
+  SCAN_UPDATE_BYPASS=0; SCAN_APPROVALS_BYPASS=0; SCAN_UNVERIFIABLE=0
+  SCAN_DISABLED=""
+  wf_capture list gh api "repos/{owner}/{repo}/rulesets?per_page=100" --paginate --jq '[.[] | ((.id|tostring) + "\t" + .target + "\t" + .enforcement + "\t" + .name)] | join("\n")' || {
     wf_d_check "rulesets.$branch" warn "cannot list rulesets through gh (${WF_LAST_ERR:-unknown})"; return 0
   }
   while IFS= read -r line; do
     [[ -n "$line" ]] || continue
-    rs_id=${line%%$'\t'*};    line=${line#*$'\t'}
-    rs_target=${line%%$'\t'*}; rs_source=${line#*$'\t'}
+    rs_id=${line%%$'\t'*};      line=${line#*$'\t'}
+    rs_target=${line%%$'\t'*};  line=${line#*$'\t'}
+    rs_enf=${line%%$'\t'*};     rs_name=${line#*$'\t'}
     [[ "$rs_target" == branch ]] || continue
     detail_json=""
     if ! wf_capture detail_json gh api "repos/{owner}/{repo}/rulesets/$rs_id" --jq '[.rules[].type] | join(",")'; then
@@ -318,6 +321,10 @@ wf_scan_branch_rulesets() {
     RS_INCLUDE=$include; RS_BYPASS=$bypass
     wf_ruleset_has_releaser_bypass
     wf_ruleset_covers "$rs_id" "$branch" "$default_branch" || continue
+    if [[ "$rs_enf" != active && "$rs_enf" != enabled ]]; then
+      [[ "$rs_rules" == *pull_request* ]] && SCAN_DISABLED="${SCAN_DISABLED:+$SCAN_DISABLED,}$rs_name"
+      continue
+    fi
     [[ "$rs_rules" == *pull_request* ]] && SCAN_PR=1
     [[ "$rs_rules" == *non_fast_forward* ]] && SCAN_NFF=1
     [[ "$rs_rules" == *deletion* ]] && SCAN_DEL=1
@@ -325,13 +332,14 @@ wf_scan_branch_rulesets() {
     [[ "$rs_rules" == *required_status_checks* ]] && SCAN_STATUS=1
     local mm=""
     wf_capture mm gh api "repos/{owner}/{repo}/rulesets/$rs_id" --jq '[.rules[] | select(.type=="pull_request") | (.parameters.allowed_merge_methods // []) | join("+")] | join(",")' || true
+    mm=${mm//+/,}
     [[ -n "$mm" ]] && SCAN_MERGE="${SCAN_MERGE:+$SCAN_MERGE,}$mm"
+    [[ -n "$approvals" && "$approvals" != 0 ]] && SCAN_APPROVALS="${SCAN_APPROVALS:+$SCAN_APPROVALS,}$approvals"
     # a bypass only matters on the rule it exempts: match it inside this ruleset
     if [[ $WF_BYPASS_TEAM_PR -eq 1 ]]; then
-      [[ "$mm" == squash ]] && SCAN_SQUASH_BYPASS=1
+      [[ -n "$approvals" && "$approvals" != 0 ]] && SCAN_APPROVALS_BYPASS=1
       [[ "$rs_rules" == *update* ]] && SCAN_UPDATE_BYPASS=1
     fi
-    [[ -n "$approvals" && "$approvals" != 0 ]] && SCAN_APPROVALS="${SCAN_APPROVALS:+$SCAN_APPROVALS,}$approvals"
     local ctxs=""
     wf_capture ctxs gh api "repos/{owner}/{repo}/rulesets/$rs_id" --jq '[.rules[] | select(.type=="required_status_checks") | ((.parameters.required_status_checks // [])[] | .context)] | join(",")' || true
     [[ -n "$ctxs" ]] && SCAN_CONTEXTS="${SCAN_CONTEXTS:+$SCAN_CONTEXTS,}$ctxs"
@@ -345,21 +353,31 @@ wf_doctor_rulesets() {
   local dev="$(wf_cfg branch.develop)" master="$(wf_cfg branch.product)"
 
   wf_scan_branch_rulesets "$dev" "$default_branch"
+  [[ -n "$SCAN_DISABLED" ]] && wf_d_check "rulesets.$dev.disabled" warn "disabled rulesets also cover $dev: $SCAN_DISABLED (their Enforcement status must be Active)"
   if [[ $SCAN_PR -eq 1 ]]; then
     wf_d_check "rulesets.$dev.pr" ok "a pull request rule applies to $dev"
   else
     wf_d_check "rulesets.$dev.pr" error "no active ruleset requires pull requests on $dev"
   fi
-  case ",$SCAN_MERGE," in
-    *",squash,"*) wf_d_check "rulesets.$dev.squash" ok "$dev is squash-only" ;;
-    *) wf_d_check "rulesets.$dev.squash" error "$dev is not restricted to squash merges; find the 'merge type: squash' rule and move it into its own ruleset" ;;
-  esac
-  if [[ $SCAN_SQUASH_BYPASS -eq 1 ]]; then
-    wf_d_check "rulesets.$dev.bypass" ok "the Releaser team can bypass on pull requests (this is what lets the back-merge use a merge commit)"
-  elif [[ $SCAN_UNVERIFIABLE -eq 1 ]]; then
-    wf_d_check "rulesets.$dev.bypass" warn "cannot verify the Releaser team bypass (no permission to read the ruleset's bypass list)"
+  local has_squash=0 has_merge=0 has_rebase=0
+  case ",$SCAN_MERGE," in *",squash,"*) has_squash=1 ;; esac
+  case ",$SCAN_MERGE," in *",merge,"*) has_merge=1 ;; esac
+  case ",$SCAN_MERGE," in *rebase*) has_rebase=1 ;; esac
+  if [[ $has_squash -eq 1 && $has_merge -eq 1 && $has_rebase -eq 0 ]]; then
+    wf_d_check "rulesets.$dev.methods" ok "$dev allows squash and merge commits (work lands squashed by convention; the back-merge uses a merge commit)"
   else
-    wf_d_check "rulesets.$dev.bypass" error "the Releaser team has no 'for pull requests only' bypass on $dev; the back-merge needs one (ADR 0005)"
+    wf_d_check "rulesets.$dev.methods" error "$dev must allow squash and merge commits and forbid rebase: GitHub does not let a bypass actor escape the merge-type rule, so squash-only there would make the back-merge impossible (ADR 0005)"
+  fi
+  if [[ -n "$SCAN_APPROVALS" ]]; then
+    if [[ $SCAN_APPROVALS_BYPASS -eq 1 ]]; then
+      wf_d_check "rulesets.$dev.bypass" ok "the Releaser team can bypass the approvals on pull requests"
+    elif [[ $SCAN_UNVERIFIABLE -eq 1 ]]; then
+      wf_d_check "rulesets.$dev.bypass" warn "cannot verify the Releaser team bypass (no permission to read the ruleset's bypass list)"
+    else
+      wf_d_check "rulesets.$dev.bypass" error "approvals are required on $dev but the Releaser team cannot bypass them; the back-merge would wait for a review (ADR 0005)"
+    fi
+  else
+    wf_d_check "rulesets.$dev.approvals" warn "no required approvals on $dev (fine for a small team; add them with a Releaser bypass when reviewers join)"
   fi
   if [[ "$SCAN_CONTEXTS" == *"$WF_CHECK_NAME"* ]]; then
     wf_d_check "rulesets.$dev.check" ok "required status check '$WF_CHECK_NAME' applies to $dev"
@@ -368,7 +386,6 @@ wf_doctor_rulesets() {
   fi
   [[ $SCAN_NFF -eq 1 ]] && wf_d_check "rulesets.$dev.force_push" ok "force pushes are blocked on $dev" || wf_d_check "rulesets.$dev.force_push" error "force pushes are not blocked on $dev"
   [[ $SCAN_DEL -eq 1 ]] && wf_d_check "rulesets.$dev.deletion" ok "deletions are blocked on $dev" || wf_d_check "rulesets.$dev.deletion" warn "deletions are not blocked on $dev"
-  [[ -n "$SCAN_APPROVALS" ]] && wf_d_check "rulesets.$dev.approvals" ok "required approvals: $SCAN_APPROVALS" || wf_d_check "rulesets.$dev.approvals" warn "no required approvals on $dev (fine for a small team; the Releaser bypass exists either way)"
 
   wf_scan_branch_rulesets "$master" "$default_branch"
   if [[ $SCAN_UPDATE -eq 1 && $SCAN_UPDATE_BYPASS -eq 1 ]]; then

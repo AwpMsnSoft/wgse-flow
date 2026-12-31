@@ -33,21 +33,58 @@ wf_error_ids() {
   [[ "$(wf_error_ids "$output")" == *"github.org"* ]]
 }
 
-@test "doctor fails when the Releaser bypass, update and tag restrictions are missing" {
+@test "doctor fails when the update and tag restrictions are missing" {
   wf_repo_with_config
   wf_world GOOD
-  # keep only the two core rulesets: squash and merge methods stay enforced, but the
-  # Releaser bypass on squash, the master 'Restrict updates' rule and the tag ruleset are gone
+  # keep only the two core rulesets: the merge-type rule and the required check stay
+  # enforced, but the approvals bypass, the master 'Restrict updates' rule and the tag
+  # ruleset are gone
   cat > "$FAKE_GH_HOME/rulesets.json" <<'EOF'
 [
  {"id":1,"name":"develop-core","target":"branch","enforcement":"active"},
- {"id":4,"name":"master-core","target":"branch","enforcement":"active"}
+ {"id":3,"name":"master-core","target":"branch","enforcement":"active"}
 ]
 EOF
   run --separate-stderr git wgse-flow doctor --json
   [ "$status" -eq 1 ]
   local errs="$(wf_error_ids "$output")"
-  [ "$errs" = "rulesets.develop.bypass,rulesets.master.updates,rulesets.tags" ]
+  [ "$errs" = "rulesets.master.updates,rulesets.tags" ]
+}
+
+@test "doctor fails when approvals exist without a Releaser bypass" {
+  wf_repo_with_config
+  wf_world GOOD
+  cat > "$FAKE_GH_HOME/rulesets/2.json" <<'EOF'
+{"id":2,"target":"branch","conditions":{"ref_name":{"include":["refs/heads/develop"]}},
+ "rules":[{"type":"pull_request","parameters":{"required_approving_review_count":1}}]}
+EOF
+  run --separate-stderr git wgse-flow doctor --json
+  [ "$status" -eq 1 ]
+  [[ "$(wf_error_ids "$output")" == *"rulesets.develop.bypass"* ]]
+}
+
+@test "doctor fails when rebase merges are allowed on develop" {
+  wf_repo_with_config
+  wf_world GOOD
+  cat > "$FAKE_GH_HOME/rulesets/1.json" <<'EOF'
+{"id":1,"target":"branch","conditions":{"ref_name":{"include":["refs/heads/develop"]}},
+ "rules":[
+   {"type":"pull_request","parameters":{"allowed_merge_methods":["squash","merge","rebase"],"required_approving_review_count":0}},
+   {"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"wgse-flow/check"}]}},
+   {"type":"non_fast_forward"},
+   {"type":"deletion"}]}
+EOF
+  run --separate-stderr git wgse-flow doctor --json
+  [ "$status" -eq 1 ]
+  [[ "$(wf_error_ids "$output")" == *"rulesets.develop.methods"* ]]
+}
+
+@test "doctor names rulesets that cover a branch but are disabled" {
+  wf_repo_with_config
+  wf_world DISABLED
+  run --separate-stderr git wgse-flow doctor --json
+  [ "$status" -eq 1 ]
+  [[ "$(jq -r '[.checks[] | select(.id == "rulesets.develop.disabled") | .detail][0]' <<<"$output")" == *"develop-core"* ]]
 }
 
 @test "doctor fails without a config file" {

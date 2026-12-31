@@ -1,0 +1,8 @@
+{
+  "name": "master-releasers-only",
+  "target": "branch",
+  "enforcement": "active",
+  "conditions": {"ref_name": {"include": ["refs/heads/master"], "exclude": []}},
+  "rules": [{"type": "update"}],
+  "bypass_actors": [{"actor_id": 0, "actor_type": "Team", "bypass_mode": "pull_request"}]
+}
