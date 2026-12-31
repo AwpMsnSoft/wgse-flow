@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# fake gh - serves JSON fixtures from $FAKE_GH_HOME for every call wgse-flow makes.
+# The fixtures are written by wf_world in test/lib/setup.bash; this script only replays them.
+
+set -u
+
+home=${FAKE_GH_HOME:-}
+if [[ -z "$home" ]]; then
+  echo "fake gh: FAKE_GH_HOME is not set" >&2
+  exit 2
+fi
+mkdir -p "$home"
+printf '%s\n' "$*" >> "$home/calls.log"
+
+jq_expr=""
+find_opt() { # NAME ARGS...: print the value that follows NAME in ARGS
+  local name=$1; shift
+  local i=1
+  while [[ $i -le $# ]]; do
+    if [[ ${!i} == "$name" ]]; then
+      if [[ $i -lt $# ]]; then printf '%s\n' "${@: $((i + 1)):1}"; return 0; fi
+      return 1
+    fi
+    i=$((i + 1))
+  done
+  return 1
+}
+
+args=("$@")
+jq_expr=$(find_opt --jq ${args[@]+"${args[@]}"} || true)
+
+apply() { # FILE: print the fixture, with the jq filter applied when one was given
+  local file=$1
+  if [[ ! -f "$file" ]]; then
+    echo "fake gh: missing fixture $file" >&2
+    exit 1
+  fi
+  if [[ -n "$jq_expr" ]]; then jq -r "$jq_expr" "$file"; else cat "$file"; fi
+}
+
+mode=${1:-}
+case $mode in
+  --version) echo "gh version 9.9.9 (fake)" ;;
+  auth) exit 0 ;;                      # gh auth status
+  repo)                                # gh repo view --json ... --jq ...
+    apply "$home/repo.json"
+    ;;
+  api)
+    endpoint=${2:-}
+    endpoint=${endpoint%%\?*}          # strip the query string (per_page=100, ...)
+    case $endpoint in
+      'repos/{owner}/{repo}')                          file="$home/repo-api.json" ;;
+      'repos/{owner}/{repo}/rulesets')                 file="$home/rulesets.json" ;;
+      'repos/{owner}/{repo}/rulesets/'*)               file="$home/rulesets/${endpoint##*/}.json" ;;
+      'repos/{owner}/{repo}/labels')                   file="$home/labels.json" ;;
+      'repos/{owner}/{repo}/rules/branches/'*)         file="$home/rules-branches/${endpoint##*/}.json" ;;
+      'orgs/'*'/teams/'*)                              file="$home/team.json" ;;
+      'user/teams')                                    file="$home/user_teams.json" ;;
+      user)                                            file="$home/user.json" ;;
+      *)
+        echo "fake gh: no fixture for api endpoint '$endpoint'" >&2
+        exit 1
+        ;;
+    esac
+    apply "$file"
+    ;;
+  *)
+    echo "fake gh: unsupported invocation: wgse-flow test called 'gh $*'" >&2
+    exit 1
+    ;;
+esac
