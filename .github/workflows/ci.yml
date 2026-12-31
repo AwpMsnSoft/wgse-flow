@@ -2,7 +2,7 @@ name: ci
 
 on:
   push:
-    branches: [master, main]
+    branches: [master]
   pull_request:
 
 jobs:
@@ -17,6 +17,8 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+      - name: record the bash the suite will run under
+        run: env bash --version | head -1
       - name: install bats-core
         run: git clone --depth 1 https://github.com/bats-core/bats-core.git .bats-core
       - name: run tests
