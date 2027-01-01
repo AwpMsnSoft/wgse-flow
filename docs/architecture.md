@@ -207,9 +207,11 @@ Issue 编号缺省时，交互式列出未认领的开放 Issue 供选择；非�
 
 `release finish` 与 `hotfix finish` 都只由 Releaser 执行，分两段，由现场状态判断当前在哪一段。
 
-第一段的前置：Release（或 Hotfix）的 PR 已在 GitHub 上合并。步骤：取回并同步 master；验证这次合并是真 merge——Release 分支的头必须是 master 的祖先，否则拒绝并给出恢复指引（ADR 0001）；在 master 上打附注 Tag，Hotfix 在此计算 Version（最新 Tag 的 patch 位加一）并沿用 Release Name；推送 Tag；从 git 历史生成变更日志（上一个 Tag 之后、本次切点之前 develop 上 first-parent 的非合并提交；Hotfix 则是分支上自己的提交），逐条核对提交主题是否符合 Conventional Commits，不合的列为警告；创建草稿 GitHub Release，标题 `vX.Y.Z <Name>`；开出 back-merge 的 PR（head 为 master，base 为 develop，标题 `release: back-merge vX.Y.Z`），开出之前先用三方合并预演确认无冲突。然后停下，退出码 5，打印「在 GitHub 上用 Create a merge commit 合并 back-merge PR（不要选 squash），然后再次运行 finish」。
+第一段的前置：Release（或 Hotfix）的 PR 已在 GitHub 上合并。步骤：取回并同步 master；验证这次合并是真 merge——Release 分支的头必须是 master 的祖先，否则拒绝并给出恢复指引（ADR 0001）；在 master 上打附注 Tag，Hotfix 在此计算 Version（最新 Tag 的 patch 位加一）并沿用 Release Name；推送 Tag；从 git 历史生成变更日志（上一个 Tag 之后、本次切点之前的 first-parent 历史：squash 落地就是提交主题「PR 标题 (#PR)」，merge 落地按该 PR 的标题列出，带自定义合并信息的合并提交列出被合入一侧的提交，上一次 Release 的 back-merge 不算条目；Hotfix 则是分支上自己的提交），逐条核对是否符合 Conventional Commits，不合的列为警告；创建草稿 GitHub Release，标题 `vX.Y.Z <Name>`；开出 back-merge 的 PR（head 为 master，base 为 develop，标题 `release: back-merge vX.Y.Z`），开出之前先用三方合并预演确认无冲突。然后停下，退出码 5，打印「在 GitHub 上用 Create a merge commit 合并 back-merge PR（不要选 squash），然后再次运行 finish」。
 
 第二段的前置：back-merge 的 PR 已合并。步骤：验证 develop 现在包含 Tag 所指的提交作为祖先，squash 的 back-merge 过不了这一关；删除 Release（或 Hotfix）分支的本地与远端；Hotfix 确保 Issue 已关闭。完成。
+
+实现备注（阶段 4）：两段都可以重跑——已有的 Tag、草稿 Release、back-merge PR 会被认出，不重复创建。第一段结束时引擎切回 Release（或 Hotfix）分支，而不是停在 master 上；`finish` 不带分支名时，除当前分支外还会到 GitHub 上找「已合并但尚未收尾」的同类工作（Version 还没进入 develop，或已进入但分支仍在远端），恰好一个就接着做，多于一个则要求给出分支名。back-merge 的 PR 已合并而 develop 仍不含 Tag，说明它被 squash 了：拒绝，并给出恢复指引（重新开出 PR，用 merge commit 合入）。Hotfix 第一次运行就把 Tag 打在合并提交上，重跑读到它，Version 不会重复递增。
 
 ### 5.7 `abandon`、`track`、`list`、`status`、`sync`
 
@@ -326,6 +328,10 @@ CI：`check` 工作流按 `engine.min_version` 固定引擎版本安装，权限
 阶段 2 于 2027-01-01 完成（引擎 0.3.0）：Feature 与 Bugfix 的 `start` / `publish` / `finish` / `abandon` / `track` / `list`、`status` 与 `sync`，集成测试全绿，并在试验田上对着真实的 Issue 与 PR 走通了开始、发布、同步、放弃与「等待合并」。
 
 阶段 3 于同日完成（引擎 0.4.4，82 项测试）：`check` 与工作流模板。完成标志满足——内部 PR 的通过与阻断两条路径、外部（fork）PR 的提示路径，都在真实仓库上各验证了一次。过程中修正了三处只有真机才暴露的问题（工作流必须先检出 PR、安装令牌没有用户身份、通过的检查要撤掉旧评论），外加一处复查发现的分页缺陷；另有一次因测试依赖 `GITHUB_ACTIONS` 造成的 CI 连红。结果、教训与未验证项见 `docs/smoke.md`。
+
+阶段 4 于 2027-01-02 实现（引擎 0.5.0，99 项测试）：Release 与 Hotfix 的全套命令与两段式收尾（新增 `lib/release.sh`）。集成测试对着本地裸仓库与可编排的 gh 替身，覆盖了开始、发布、第一段（打 Tag、变更日志、草稿 Release、back-merge PR、退出码 5）、第二段（校验与清理）、完整的热修复，以及必须拒绝的路径：非 merge commit 落地、被 squash 的 back-merge、冲突的 back-merge、patch 位升级、复用 Release Name、同时进行两个 Release。
+
+这些测试在任何真机运行之前就抓出六处引擎缺陷：release 的 PR 开进了 develop；back-merge PR 的查找因 `sort` 的引号写错而永远落空，每次重跑都再开一个 PR；第二段不带分支名时找不到待收尾的工作；第一段结束时把人留在 master 上，而重跑正是在那里发生；重跑时把自己刚推的 Tag 当成「上一次 back-merge 缺失」；变更日志只取非合并提交，在 PR 以 merge commit 落地的仓库里（试验田正是如此）会得到一份空日志。每条回归测试都用变异验证过：还原缺陷，确认测试变红。完成标志——在真实仓库上完整走通一次发布与一次热修复——尚未验证。
 
 ## 12. 评审记录
 

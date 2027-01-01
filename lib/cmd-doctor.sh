@@ -62,9 +62,14 @@ wf_cmd_doctor() {
 wf_doctor_env() {
   wf_d_check bash.version ok "bash $BASH_VERSION (bash 3.2 and newer are supported)"
   if wf_test git --version; then
-    local gitver=""
+    local gitver="" gv
     wf_capture gitver git --version
-    wf_d_check git ok "$gitver"
+    gv=$(printf '%s' "$gitver" | sed -nE 's/^git version ([0-9]+\.[0-9]+\.[0-9]+).*/\1/p')
+    if [[ -n "$gv" && "$(semver_compare "$gv" "$WF_GIT_MIN_VERSION" 2>/dev/null)" == -1 ]]; then
+      wf_d_check git warn "git $gv is older than $WF_GIT_MIN_VERSION: release and hotfix finish need git merge-tree --write-tree for the back-merge dry run"
+    else
+      wf_d_check git ok "$gitver"
+    fi
   else
     wf_d_check git error "git is not installed"
   fi

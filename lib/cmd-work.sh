@@ -1,19 +1,22 @@
 #!/usr/bin/env bash
-# cmd-work.sh - the lifecycle of Feature and Bugfix work branches: start, publish,
-# finish, abandon, track, list. Hotfix and Release arrive in stage 4. Every command
-# derives its state from git and GitHub (gh.sh, work.sh); nothing is stored.
+# cmd-work.sh - the lifecycle of work branches. Feature and Bugfix run here; Release and
+# Hotfix share start/publish/abandon/track/list with them and get their own start and the
+# two-stage finish from lib/release.sh. Every command derives its state from git and
+# GitHub (gh.sh, work.sh, release.sh); nothing is stored.
 
 wf_work_load() {
   # shellcheck source=gh.sh disable=SC1090
   . "$WF_HOME/lib/gh.sh"
   # shellcheck source=work.sh disable=SC1090
   . "$WF_HOME/lib/work.sh"
+  # shellcheck source=release.sh disable=SC1090
+  . "$WF_HOME/lib/release.sh"
 }
 
 wf_cmd_work() {
   local kind=$1 sub=$2; shift 2
-  case $kind in feature|bugfix) ;; *)
-    wf_fail "$WF_EXIT_FAIL" "'$kind $sub' arrives in stage 4" ;;
+  case $kind in feature|bugfix|hotfix|release) ;; *)
+    wf_fail "$WF_EXIT_USAGE" "unknown work kind '$kind' (feature, bugfix, hotfix, release)" ;;
   esac
   wf_work_load
   wf_find_root || wf_fail "$WF_EXIT_PRECHECK" "not inside a git repository"
@@ -21,9 +24,11 @@ wf_cmd_work() {
   wf_config_load || rc=$?
   [[ $rc -eq 0 ]] || wf_fail "$WF_EXIT_PRECHECK" "$(wf_config_path) is missing or malformed; run 'git wgse-flow init'${WF_LAST_ERR:+ ($WF_LAST_ERR)}"
   case $sub in
-    start)   wf_work_start   "$kind" "$@" ;;
+    start)
+      if [[ "$kind" == release ]]; then wf_release_start "$@"; else wf_work_start "$kind" "$@"; fi ;;
     publish) wf_work_publish "$kind" "$@" ;;
-    finish)  wf_work_finish  "$kind" "$@" ;;
+    finish)
+      if [[ "$kind" == feature || "$kind" == bugfix ]]; then wf_work_finish "$kind" "$@"; else wf_ship_finish "$kind" "$@"; fi ;;
     abandon) wf_work_abandon "$kind" "$@" ;;
     track)   wf_work_track   "$@" ;;
     list)    wf_work_list    "$kind" "$@" ;;
@@ -89,6 +94,11 @@ wf_work_start() {
   wf_precheck "engine version" wf_assert_engine_version
   wf_gh_require
   wf_user_require
+  if [[ "$kind" == hotfix ]]; then
+    wf_require_releaser "$kind start"
+    wf_fetch_all   # the Version a hotfix closes comes from the tags on the Product Branch
+    wf_precheck "a Release exists to hotfix (a vX.Y.Z tag on $(wf_cfg branch.product))" wf_product_has_tag
+  fi
 
   if [[ -z "$issue" ]]; then
     if [[ $WF_YES -eq 1 || ! -t 0 ]]; then
@@ -127,6 +137,7 @@ wf_work_start() {
     WF_BASE=$base
   else
     WF_BASE=$(wf_cfg branch.develop)
+    [[ "$kind" != hotfix ]] || WF_BASE=$(wf_cfg branch.product)
   fi
 
   wf_next "git wgse-flow $kind publish"
@@ -163,11 +174,14 @@ wf_work_publish() {
   wf_precheck "working tree clean" wf_assert_clean
   wf_precheck "engine version" wf_assert_engine_version
   wf_gh_require
+  case $kind in release|hotfix) wf_require_releaser "$kind publish" ;; esac
   local branch
   branch=$(wf_current_branch) || wf_fail "$WF_EXIT_PRECHECK" "not on a branch (detached HEAD)"
   wf_branch_meta "$branch" || wf_fail "$WF_EXIT_PRECHECK" "$branch is not a work branch"
   [[ "$WM_KIND" == "$kind" ]] || wf_fail "$WF_EXIT_PRECHECK" "$branch is a $WM_KIND branch; run '$WM_KIND publish' instead"
-  [[ -n "$WM_ISSUE" ]] || wf_fail "$WF_EXIT_PRECHECK" "$branch carries no issue number (use start)"
+  if [[ "$kind" != release ]]; then
+    [[ -n "$WM_ISSUE" ]] || wf_fail "$WF_EXIT_PRECHECK" "$branch carries no issue number (use start)"
+  fi
   wf_step "fetch origin" git fetch --prune origin
 
   wf_base_of "$kind" "$branch"
@@ -179,9 +193,26 @@ wf_work_publish() {
       *)      wf_warn "the previous PR #$PR_NUMBER was closed; a new one will be opened" ;;
     esac
   fi
+  # keep the local branch level with origin (sync may have moved it through GitHub)
+  if wf_remote_has "$branch"; then
+    if git merge-base --is-ancestor "$branch" "origin/$branch" 2>/dev/null; then
+      wf_step "fast-forward $branch to origin" wf_ff_step "$branch"
+    elif ! git merge-base --is-ancestor "origin/$branch" "$branch" 2>/dev/null; then
+      wf_fail "$WF_EXIT_PRECHECK" "$branch and origin/$branch have diverged; merge origin/$branch in by hand and publish again"
+    fi
+  fi
   local ahead
   ahead=$(git rev-list --count "origin/$WF_BASE..$branch" 2>/dev/null) || wf_fail "$WF_EXIT_PRECHECK" "origin/$WF_BASE does not exist"
   [[ "$ahead" -ge 1 ]] || wf_fail "$WF_EXIT_PRECHECK" "$branch has no commits ahead of $WF_BASE; nothing to publish"
+  if [[ "$kind" == release || "$kind" == hotfix ]]; then
+    # master takes one Release or Hotfix at a time (architecture 5.4)
+    local other other_n other_b
+    other=$(wf_other_open_pr_to_product "$kind" "$branch") || other=""
+    if [[ -n "$other" ]]; then
+      other_n=${other%%$'\t'*}; other_b=${other#*$'\t'}
+      wf_fail "$WF_EXIT_PRECHECK" "PR #$other_n from $other_b is already open into $(wf_cfg branch.product): there can be only one $kind at a time"
+    fi
+  fi
 
   wf_result branch "$branch"
   wf_result base "$WF_BASE"
@@ -190,8 +221,12 @@ wf_work_publish() {
 
   local body="" body_out="" need_close=0
   if [[ $have_pr -eq 0 ]]; then
-    wf_issue "$WM_ISSUE" || ISSUE_TITLE=""
-    [[ -n "$title" ]] || title=$(title_default "$kind" "${ISSUE_TITLE:-$WM_SLUG}" "$WM_ISSUE")
+    if [[ "$kind" == release ]]; then
+      [[ -n "$title" ]] || title=$(title_default release "$WM_VERSION $WM_NAME")
+    else
+      wf_issue "$WM_ISSUE" || ISSUE_TITLE=""
+      [[ -n "$title" ]] || title=$(title_default "$kind" "${ISSUE_TITLE:-$WM_SLUG}" "$WM_ISSUE")
+    fi
     if [[ -n "$body_file" ]]; then
       [[ -f "$body_file" ]] || wf_fail "$WF_EXIT_USAGE" "--body-file $body_file does not exist"
     elif [[ $WF_YES -eq 1 || ! -t 0 ]]; then
@@ -201,8 +236,10 @@ wf_work_publish() {
     fi
     body_out="$WF_TMPDIR/pr-body.md"
     if [[ -n "$body_file" ]]; then cp "$body_file" "$body_out"; else printf '' > "$body_out"; fi
-    wf_closes_present "$(cat "$body_out")" "$WM_ISSUE" || need_close=1
-    [[ $need_close -eq 1 ]] && printf '\nCloses #%s\n' "$WM_ISSUE" >> "$body_out"
+    if [[ -n "$WM_ISSUE" ]]; then
+      wf_closes_present "$(cat "$body_out")" "$WM_ISSUE" || need_close=1
+      [[ $need_close -eq 1 ]] && printf '\nCloses #%s\n' "$WM_ISSUE" >> "$body_out"
+    fi
     wf_step "open the PR ($WF_BASE <- $branch)" wf_pr_create "$WF_BASE" "$branch" "$title" "$body_out" "$draft"
     wf_result pr "${WF_PR_NUMBER:-unknown}"
     wf_result url "$WF_PR_URL"
@@ -218,7 +255,7 @@ wf_work_publish() {
 
   # updating an existing PR
   body=$(wf_pr_body "$PR_NUMBER")
-  if ! wf_closes_present "$body" "$WM_ISSUE"; then
+  if [[ -n "$WM_ISSUE" ]] && ! wf_closes_present "$body" "$WM_ISSUE"; then
     body_out="$WF_TMPDIR/pr-body.md"
     printf '%s\n\nCloses #%s\n' "$body" "$WM_ISSUE" > "$body_out"
     wf_step "add Closes #$WM_ISSUE to the PR body" gh pr edit "$PR_NUMBER" --body-file "$body_out"
@@ -308,6 +345,7 @@ wf_work_abandon() {
   wf_precheck "working tree clean" wf_assert_clean
   wf_gh_require
   wf_user_require
+  case $kind in release|hotfix) wf_require_releaser "$kind abandon" ;; esac
   local branch
   branch=$(wf_current_branch) || wf_fail "$WF_EXIT_PRECHECK" "not on a branch (detached HEAD)"
   wf_branch_meta "$branch" || wf_fail "$WF_EXIT_PRECHECK" "$branch is not a work branch"
@@ -329,10 +367,10 @@ wf_work_abandon() {
   fi
   wf_step "delete the local $branch" wf_delete_local_step "$branch"
   wf_step "delete origin/$branch" wf_delete_remote_step "$branch"
-  if wf_issue "$WM_ISSUE" && [[ ",$ISSUE_ASSIGNEES," == *",$WF_GH_USER,"* ]]; then
+  if [[ -n "$WM_ISSUE" ]] && wf_issue "$WM_ISSUE" && [[ ",$ISSUE_ASSIGNEES," == *",$WF_GH_USER,"* ]]; then
     wf_step "release the claim on issue #$WM_ISSUE" gh issue edit "$WM_ISSUE" --remove-assignee @me
   fi
-  wf_next "nothing to do: $branch is abandoned (issue #$WM_ISSUE stays open)"
+  wf_next "nothing to do: $branch is abandoned"
   wf_finish "abandoned: $branch ($reason)"
 }
 

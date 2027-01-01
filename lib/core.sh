@@ -9,10 +9,11 @@
 #   - bash 3.2 compatible (macOS ships it). No jq: structured output goes through gh --jq.
 #     Empty-array expansions always use the "${arr[@]+${arr[@]}}" idiom (set -u on bash 3.2).
 
-WF_VERSION="0.4.4"
+WF_VERSION="0.5.0"
 WF_CONFIG_NAME="wgse-flow.conf"
 WF_CHECK_NAME="wgse-flow/check"
 WF_GH_MIN_VERSION="2.53.0"   # `gh pr update-branch` (used by sync) first shipped in 2.53.0 (2024-07-17); the other gh calls the engine makes are older
+WF_GIT_MIN_VERSION="2.38.0"  # `git merge-tree --write-tree`, the back-merge dry run in release/hotfix finish (2022-10)
 
 WF_EXIT_OK=0
 WF_EXIT_FAIL=1
@@ -276,7 +277,8 @@ wf_gate() {
     init|doctor|status|sync|version|check|check\ *) return 0 ;;
     feature\ start|feature\ publish|feature\ track|feature\ list) return 0 ;;
     bugfix\ start|bugfix\ publish|bugfix\ track|bugfix\ list) return 0 ;;
-    feature\ abandon|bugfix\ abandon)
+    release\ track|release\ list|hotfix\ track|hotfix\ list) return 0 ;;
+    feature\ abandon|bugfix\ abandon|release\ abandon|hotfix\ abandon)
       local a
       for a in "$@"; do
         [[ $a == --reason || $a == --reason=* ]] && return 0

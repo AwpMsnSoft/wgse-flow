@@ -3,7 +3,7 @@ load 'lib/setup'
 @test "--version prints the engine version" {
   run git wgse-flow --version
   [ "$status" -eq 0 ]
-  [ "${lines[0]}" = "wgse-flow 0.4.4" ]
+  [ "${lines[0]}" = "wgse-flow 0.5.0" ]
 }
 
 @test "--version --json prints one JSON object on stdout" {
@@ -11,7 +11,7 @@ load 'lib/setup'
   [ "$status" -eq 0 ]
   [ "$(jq -r .ok <<<"$output")" = "true" ]
   [ "$(jq -r .command <<<"$output")" = "version" ]
-  [ "$(jq -r .version <<<"$output")" = "0.4.4" ]
+  [ "$(jq -r .version <<<"$output")" = "0.5.0" ]
   [ "$(jq -r .next <<<"$output")" = "null" ]
 }
 
@@ -57,11 +57,13 @@ load 'lib/setup'
 }
 
 @test "permissive AI passes the gate while strict is denied" {
-  wf_repo_with_config
-  run git wgse-flow --agent --mode permissive release finish --json
-  # stage 4 delivers release and hotfix; the module exists and refuses the kind
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"arrives in stage 4"* ]]
+  wf_lifecycle_repo
+  wf_world GOOD
+  run --separate-stderr git wgse-flow --agent --mode permissive release finish --json
+  # past the gate and the Releaser check; the command stops at its prechecks because
+  # no release has landed yet
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"no landed release is waiting"* ]]
 }
 
 @test "wf_step honors --dry-run" {

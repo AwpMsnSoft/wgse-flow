@@ -25,7 +25,7 @@ if [[ ${1:-} == --version ]]; then echo "gh version 9.9.9 (fake)"; exit 0; fi
 
 # ---- argument walk -------------------------------------------------------------
 json="" jqf="" state="" head="" base="" title="" bodyfile="" comment="" addasg="" remasg="" addlabel=""
-method="" field="" paginate=""
+method="" field="" paginate="" verifytag=""
 draft=0
 pos=()
 while [[ $# -gt 0 ]]; do
@@ -44,6 +44,8 @@ while [[ $# -gt 0 ]]; do
     --add-label) addlabel=$2; shift ;;
     -X) method=$2; shift ;;
     -F) field=$2; shift ;;
+    --notes-file) bodyfile=$2; shift ;;
+    --verify-tag) verifytag=1 ;;
     --draft) draft=1 ;;
     --paginate) paginate=1 ;;
     --*) fail "unsupported flag: $1" ;;
@@ -233,12 +235,14 @@ case "$cmd" in
       create)
         body=""; [[ -n "$bodyfile" && -f "$bodyfile" ]] && body=$(cat "$bodyfile")
         n=$(( $(jq '[.[] | .number] | max // 0' "$home/prs.json") + 1 ))
+        hoid=$(git rev-parse -q --verify "$head" 2>/dev/null || git rev-parse -q --verify "origin/$head" 2>/dev/null || true)
         t=$(with_file "$home/prs.json" \
           '. + [{"number":$n, "state":"OPEN", "isDraft":($d == 1), "baseRefName":$b, "headRefName":$h,
                  "title":$t, "body":$body, "url":("https://github.com/acme/vn-engine/pull/" + ($n|tostring)),
-                 "author":{"login":$me}, "labels":[], "isCrossRepository":false}]' \
+                 "author":{"login":$me}, "labels":[], "isCrossRepository":false,
+                 "headRefOid":(if $ho == "" then null else $ho end), "mergeCommit":null}]' \
           --arg b "$base" --arg h "$head" --arg t "$title" --arg body "$body" \
-          --argjson n "$n" --argjson d "$draft" --arg me "$ME")
+          --argjson n "$n" --argjson d "$draft" --arg me "$ME" --arg ho "${hoid:-}")
         mv "$t" "$home/prs.json"
         echo "https://github.com/acme/vn-engine/pull/$n" ;;
       edit)
@@ -276,6 +280,36 @@ case "$cmd" in
       update-branch)
         exit 0 ;;
       *) fail "pr: unsupported action '$action'" ;;
+    esac ;;
+  release)
+    case "$action" in
+      create)
+        tag=$target
+        [[ -n "$tag" ]] || fail "release create needs a tag"
+        if [[ -n "$verifytag" ]]; then
+          git rev-parse -q --verify "refs/tags/$tag" >/dev/null 2>&1 || fail "tag $tag does not exist locally"
+          [[ -n "$(git ls-remote --tags origin "refs/tags/$tag" 2>/dev/null)" ]] || fail "tag $tag is not on origin"
+        fi
+        notes=""; [[ -n "$bodyfile" && -f "$bodyfile" ]] && notes=$(cat "$bodyfile")
+        [[ -f "$home/releases.json" ]] || printf '[]\n' > "$home/releases.json"
+        if jq -e --arg t "$tag" 'any(.[]; .tag == $t)' "$home/releases.json" >/dev/null; then
+          fail "release $tag already exists"
+        fi
+        t=$(with_file "$home/releases.json" \
+          '. + [{"tag":$t, "name":$ti, "draft":true, "body":$b}]' \
+          --arg t "$tag" --arg ti "$title" --arg b "$notes")
+        mv "$t" "$home/releases.json"
+        echo "https://github.com/acme/vn-engine/releases/tag/$tag" ;;
+      view)
+        tag=$target
+        [[ -f "$home/releases.json" ]] || printf '[]\n' > "$home/releases.json"
+        f=$(with_file "$home/releases.json" '[.[] | select(.tag == $t)]' --arg t "$tag")
+        [[ $(jq length "$f") -eq 1 ]] || { echo "release not found: $tag" >&2; exit 1; }
+        obj=$(tmpf)
+        jq '.[0] | {tagName:.tag, name:.name, isDraft:.draft, body:.body}' "$f" > "$obj"
+        jq -r "${jqf:-.}" "$obj"
+        exit 0 ;;
+      *) fail "release: unsupported action '$action'" ;;
     esac ;;
   *)
     fail "unsupported invocation: gh $*" ;;

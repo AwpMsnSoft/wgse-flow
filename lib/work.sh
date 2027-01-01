@@ -5,7 +5,7 @@
 [[ -n "${_WF_WORK_LOADED:-}" ]] && return 0
 _WF_WORK_LOADED=1
 
-WM_KIND=""; WM_ISSUE=""; WM_SLUG=""
+WM_KIND=""; WM_ISSUE=""; WM_SLUG=""; WM_VERSION=""; WM_NAME=""
 WF_BASE=""; WF_STAGE=""
 
 # wf_current_branch: print the checked-out branch, or fail on a detached HEAD.
@@ -13,14 +13,15 @@ wf_current_branch() {
   git symbolic-ref --quiet --short HEAD
 }
 
-# wf_branch_meta BRANCH: parse a work branch name into WM_KIND, WM_ISSUE, WM_SLUG
-# (WM_VERSION/WM_NAME for a release branch). Returns 1 for anything else.
+# wf_branch_meta BRANCH: parse a work branch name into WM_KIND, WM_ISSUE, WM_SLUG, and
+# WM_VERSION/WM_NAME for a release branch. Returns 1 for anything else.
 wf_branch_meta() {
   local f b h r
   f=$(wf_cfg prefix.feature); b=$(wf_cfg prefix.bugfix)
   h=$(wf_cfg prefix.hotfix);  r=$(wf_cfg prefix.release)
   branch_parse "$1" "$f" "$b" "$h" "$r" || return 1
   WM_KIND=$BR_KIND; WM_ISSUE=$BR_ISSUE; WM_SLUG=$BR_SLUG
+  WM_VERSION=$BR_VERSION; WM_NAME=$BR_NAME
 }
 
 # wf_issue_prefixes: print the branch prefixes of the issue-bearing kinds.
@@ -50,15 +51,19 @@ wf_assert_engine_version() {
   return 0
 }
 
-# wf_base_of KIND BRANCH: derive the base branch into WF_BASE. develop is the default;
-# a bugfix cut from an active release branch is recognised by recency of the merge
-# base (the release branch's tip at cut time is a newer common ancestor than
-# develop's). Once a PR exists, callers prefer the PR's base instead.
+# wf_base_of KIND BRANCH: derive the base branch into WF_BASE. develop is the default, a
+# Hotfix is cut from the Product Branch, and a bugfix cut from an active release branch is
+# recognised by recency of the merge base (the release branch's tip at cut time is a newer
+# common ancestor than develop's). Once a PR exists, callers prefer the PR's base instead.
 wf_base_of() {
-  local kind=$1 branch=$2 dev pfx cand mb best_mb
-  dev=$(wf_cfg branch.develop)
+  local kind=$1 branch=$2 dev prd pfx cand mb best_mb
+  dev=$(wf_cfg branch.develop); prd=$(wf_cfg branch.product)
   WF_BASE=$dev
-  [[ "$kind" == bugfix ]] || return 0
+  case $kind in
+    hotfix|release) WF_BASE=$prd; return 0 ;;
+    bugfix) ;;
+    *) return 0 ;;
+  esac
   best_mb=$(git merge-base "$dev" "$branch" 2>/dev/null) || return 0
   pfx=$(wf_cfg prefix.release)
   for cand in $(git for-each-ref --format='%(refname:short)' "refs/remotes/origin/${pfx}*"); do

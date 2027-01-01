@@ -29,17 +29,19 @@ export GIT_AUTHOR_EMAIL="wgse-flow-test@example.com"
 export GIT_COMMITTER_NAME="$GIT_AUTHOR_NAME"
 export GIT_COMMITTER_EMAIL="$GIT_AUTHOR_EMAIL"
 
-# wf_world GOOD|BAD_DEFAULT_BRANCH|USER_OWNED|DISABLED|...: write a fake-gh world.
+# wf_world GOOD|BAD_DEFAULT_BRANCH|USER_OWNED|DISABLED|NOT_RELEASER: write a fake-gh world.
 wf_world() {
   local variant=$1
   local default_branch="develop" viewer="WRITE" owner_type="Organization" enforcement="active"
+  local teams='[{"slug":"releasers","id":777,"organization":{"login":"acme"}}]'
   case $variant in
     BAD_DEFAULT_BRANCH) default_branch="master" ;;
     USER_OWNED) owner_type="User" ;;
     DISABLED) enforcement="disabled" ;;
+    NOT_RELEASER) teams='[]' ;;
   esac
   cat > "$FAKE_GH_HOME/repo.json" <<EOF
-{"nameWithOwner":"acme/vn-engine","defaultBranchRef":{"name":"$default_branch"},"viewerPermission":"$viewer"}
+{"nameWithOwner":"acme/vn-engine","url":"https://github.com/acme/vn-engine","defaultBranchRef":{"name":"$default_branch"},"viewerPermission":"$viewer"}
 EOF
   cat > "$FAKE_GH_HOME/repo-api.json" <<EOF
 {"owner":{"type":"$owner_type"},"allow_merge_commit":true,"allow_squash_merge":true,"allow_rebase_merge":true}
@@ -97,9 +99,7 @@ EOF
   cat > "$FAKE_GH_HOME/team.json" <<'EOF'
 {"id":777,"slug":"releasers","name":"releasers"}
 EOF
-  cat > "$FAKE_GH_HOME/user_teams.json" <<'EOF'
-[{"slug":"acme/releasers","id":777}]
-EOF
+  printf '%s\n' "$teams" > "$FAKE_GH_HOME/user_teams.json"
 }
 
 # wf_repo_with_config: create a scratch repository with a wgse-flow.conf and cd into it.
@@ -131,7 +131,7 @@ EOF
 wf_fake_reset() {
   printf '[]\n' > "$FAKE_GH_HOME/prs.json"
   printf '[]\n' > "$FAKE_GH_HOME/issues.json"
-  rm -f "$FAKE_GH_HOME/comments.json"
+  rm -f "$FAKE_GH_HOME/comments.json" "$FAKE_GH_HOME/releases.json"
 }
 
 wf_fake_issue() { # NUMBER TITLE [STATE] [ASSIGNEE]
@@ -157,6 +157,7 @@ wf_fake_pr() { # NUMBER HEAD BASE [STATE] [DRAFT] [TITLE] [AUTHOR]
 wf_lifecycle_repo() {
   wf_fake_reset
   local base="$WF_TEST_TMP/origin.git" seed="$WF_TEST_TMP/seed" clone="$WF_TEST_TMP/work"
+  rm -rf "$base" "$seed" "$clone"   # the helper must be re-runnable inside one test
   git init -q --bare "$base"
   git init -q -b master "$seed"
   git -C "$seed" config user.email "test@example.com"
@@ -190,4 +191,77 @@ EOF
   git -C "$clone" commit -qm "chore: add the workflow config"
   git -C "$clone" push -q origin develop
   cd "$clone"
+}
+
+# ---- GitHub-side merges (what the merge button does) -----------------------------
+# The bare origin stands in for GitHub; these helpers act from a second clone ("the
+# server side") and print the commit the pull request landed on the target as.
+
+wf_github() { # print the path of the server-side clone, creating it once
+  local g="$WF_TEST_TMP/github"
+  [[ -d "$g" ]] || git clone -q "$WF_TEST_TMP/origin.git" "$g"
+  printf '%s\n' "$g"
+}
+
+wf_github_merge() { # HEAD TARGET MESSAGE: merge into TARGET with a merge commit.
+  local g; g=$(wf_github)
+  git -C "$g" fetch -q origin
+  git -C "$g" checkout -q -B "$2" "origin/$2"
+  git -C "$g" merge -q --no-ff "origin/$1" -m "$3" >/dev/null
+  git -C "$g" push -q origin "$2"
+  git -C "$g" rev-parse HEAD
+}
+
+wf_github_squash() { # HEAD TARGET MESSAGE: squash TARGET's merge.
+  local g; g=$(wf_github)
+  git -C "$g" fetch -q origin
+  git -C "$g" checkout -q -B "$2" "origin/$2"
+  git -C "$g" merge -q --squash "origin/$1" >/dev/null 2>&1 || true
+  git -C "$g" commit -qm "$3" >/dev/null
+  git -C "$g" push -q origin "$2"
+  git -C "$g" rev-parse HEAD
+}
+
+wf_fake_pr_merge() { # PR MERGE_COMMIT: record on the fake GitHub that PR was merged.
+  local t
+  t=$(jq --argjson n "$1" --arg sha "$2" \
+    'map(if .number == $n then .state = "MERGED" | .mergeCommit = {"oid": $sha} else . end)' \
+    "$FAKE_GH_HOME/prs.json") && printf '%s\n' "$t" > "$FAKE_GH_HOME/prs.json"
+}
+
+# wf_release_world: a repository with one release (v1.0.0 Ayaka) already shipped: its PR
+# merged into master with a merge commit, tagged, back-merged into develop, and one
+# feature squashed into develop after that. Leaves the caller on develop.
+wf_release_world() {
+  wf_lifecycle_repo
+  wf_world GOOD
+  git checkout -qb release/1.0.0_Ayaka
+  git push -q origin release/1.0.0_Ayaka
+  local m1
+  m1=$(wf_github_merge release/1.0.0_Ayaka master "Merge pull request #1 from acme/release/1.0.0_Ayaka")
+  git fetch -q --tags origin
+  git tag -a v1.0.0 -m "v1.0.0 Ayaka" "$m1"
+  git push -q origin v1.0.0
+  wf_github_merge master develop "Merge pull request #2 from acme/master"
+  wf_fake_pr 2 master develop MERGED 0 "release: back-merge v1.0.0"
+  git checkout -q develop; git merge -q --ff-only origin/develop
+  # the first release is fully shipped: its branch is gone, as finish leaves it
+  git branch -D release/1.0.0_Ayaka
+  git push -q origin --delete release/1.0.0_Ayaka
+  git checkout -qb feature/12-add-login
+  printf 'login\n' > login.txt
+  git add login.txt
+  git commit -qm "feat: add login"
+  git push -q origin feature/12-add-login
+  wf_fake_issue 12 "Add login" CLOSED
+  local sha
+  sha=$(wf_github_squash feature/12-add-login develop "feat: add login (#12) (#3)")
+  wf_fake_pr 3 feature/12-add-login develop MERGED 0 "feat: add login (#12) (#3)"
+  wf_fake_pr_merge 3 "$sha"
+  git fetch -q --tags origin   # the work clone must see the pushes made in the GitHub clone
+  git checkout -q develop
+  git merge -q --ff-only origin/develop
+  git push -q origin --delete feature/12-add-login
+  git branch -D feature/12-add-login
+  git checkout -q develop
 }

@@ -4,12 +4,13 @@ A GitFlow-style branch workflow that lands everything on GitHub through pull req
 `wgse-flow` is a single bash script installed as a git subcommand: humans run
 `git wgse-flow`, and AI committers run the same commands with `--agent`.
 
-**Status: stages 1–3 of the roadmap complete** (see `docs/architecture.md`, Chinese; the
-real-GitHub reports are in `docs/smoke.md`). Working
-today: `doctor`, the Feature and Bugfix
+**Status: stages 1–3 of the roadmap verified on GitHub, stage 4 (Release and Hotfix)
+implemented** (see `docs/architecture.md`, Chinese; the real-GitHub reports are in
+`docs/smoke.md`). Working
+today: `doctor`, the Feature, Bugfix, Hotfix and Release
 lifecycle (`start`, `publish`, `finish`, `abandon`, `track`, `list`), `status`, `sync`,
-`check` and `--version` / `-h`. Hotfix and Release commands and `init` arrive in the
-next stages.
+`check` and `--version` / `-h`. The Release and Hotfix commands still await their run
+on a real repository; `init` arrives in the next stage.
 
 Note: git intercepts `git wgse-flow --help` and looks for a manual page, so use `-h`
 or the `help` command instead.
@@ -27,7 +28,9 @@ runs. If that directory is not on your PATH yet, the installer prints the exact 
 add. `./install.sh --system` additionally writes a launcher into `$(git --exec-path)`
 (mostly needs admin rights on Windows).
 
-Requirements at runtime: bash 3.2+, git, and the GitHub CLI (`gh`) 2.53 or newer — no
+Requirements at runtime: bash 3.2+, git 2.38 or newer (the back-merge dry run of
+`release finish` and `hotfix finish` needs `git merge-tree --write-tree`), and the
+GitHub CLI (`gh`) 2.53 or newer — no
 jq. Pushing commits that add or change `.github/workflows/*` also requires a gh token
 with the `workflow` scope (`gh auth refresh -h github.com -s workflow`).
 
@@ -42,9 +45,25 @@ git wgse-flow sync                      # update the branch from its base
 git wgse-flow feature finish            # after the PR was merged on GitHub
 git wgse-flow feature abandon --reason "…"
 git wgse-flow feature list
+git wgse-flow release start minor <Name>   # next minor Version Line, from develop
+git wgse-flow release finish              # after the release PR was merged (merge commit)
+git wgse-flow release finish              # again, after the back-merge PR was merged
+git wgse-flow hotfix start <issue>        # branch from master
 git wgse-flow check pr --number <N> --comment
 git wgse-flow help
 ```
+
+Release and Hotfix are for Releasers only (members of the Releaser team).
+`release start <minor|major|X.Y.0> <Name>` fixes the Version and the Release Name in
+the branch name (`release/1.1.0_Sora`); the Release's pull request goes into `master`.
+`hotfix start <issue>` cuts a branch from `master`, and its pull request closes the
+Issue. Both finish in two stages. The first proves the pull request landed as a merge
+commit, tags that commit (`v1.1.0`), drafts the GitHub Release with the changelog
+grouped by Conventional Commits type, opens the back-merge pull request (`master` into
+`develop`) and exits 5. The second runs once that pull request was merged with *Create
+a merge commit*: it checks that `develop` contains the tag, deletes the branch and,
+for a Hotfix, closes the Issue. A landing or a back-merge that was squashed is refused,
+with the recovery steps.
 
 Every command accepts `--yes` (non-interactive), `--dry-run` (prechecks and the plan
 only), `--json` (one JSON object on stdout; progress on stderr) and `--agent` (the AI
@@ -78,7 +97,9 @@ rulesets.
 
 The suite covers the pure functions (versions, slugs, titles), the CLI contract
 (exit codes, `--json`, the AI strict-mode boundary), `doctor` against a scripted fake
-`gh`, the six merge-mechanics regressions, and a lint pass that keeps the code
-bash-3.2 compatible. CI runs the same suite on ubuntu, macOS and Windows.
+`gh`, the six merge-mechanics regressions, the whole Feature, Bugfix, Hotfix and
+Release lifecycle against a local bare "GitHub" with a scripted fake `gh`, and a lint
+pass that keeps the code bash-3.2 compatible. CI runs the same suite on ubuntu, macOS
+and Windows.
 
 Design and decisions: `docs/architecture.md` (Chinese) and `docs/adr/` (ADR 0001-0012).
