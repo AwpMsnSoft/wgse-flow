@@ -9,7 +9,7 @@
 #   - bash 3.2 compatible (macOS ships it). No jq: structured output goes through gh --jq.
 #     Empty-array expansions always use the "${arr[@]+${arr[@]}}" idiom (set -u on bash 3.2).
 
-WF_VERSION="0.2.0"
+WF_VERSION="0.3.0"
 WF_CONFIG_NAME="wgse-flow.conf"
 WF_CHECK_NAME="wgse-flow/check"
 WF_GH_MIN_VERSION="2.53.0"   # `gh pr update-branch` (used by sync) first shipped in 2.53.0 (2024-07-17); the other gh calls the engine makes are older
@@ -193,12 +193,13 @@ wf_precheck() {
 }
 
 # wf_step DESCRIPTION STEP...: run one ensure-style step. A step looks at the world
-# first and returns 0 without doing anything when the step is already done.
+# first and returns 0 without doing anything when the step is already done. A step's
+# stdout goes to stderr: stdout carries only the command's final output.
 wf_step() {
   local desc=$1; shift
   if [[ $WF_DRY_RUN -eq 1 ]]; then wf_log "  dry-run: would $desc"; return 0; fi
   wf_log "  $desc"
-  "$@" || wf_fail "$WF_EXIT_EXTFAIL" "step failed: $desc"
+  "$@" 1>&2 || wf_fail "$WF_EXIT_EXTFAIL" "step failed: $desc"
 }
 
 # ---- configuration ----------------------------------------------------------

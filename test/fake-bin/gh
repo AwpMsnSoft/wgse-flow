@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
-# fake gh - serves JSON fixtures from $FAKE_GH_HOME for every call wgse-flow makes.
-# The fixtures are written by wf_world in test/lib/setup.bash; this script only replays them.
+# fake gh for the wgse-flow test suite. Two halves:
+#   - fixture endpoints (repo view, api ...) replay the JSON that wf_world writes,
+#     with the caller's --jq applied by real jq, exactly like the real gh would;
+#   - a small stateful GitHub (issues.json, prs.json under $FAKE_GH_HOME) for the
+#     lifecycle commands: create, list, view, edit, close, ready, update-branch.
+# Supported invocations: see the case statements below. Anything else fails loudly so
+# that engine calls this suite forgot to stub show up as test failures.
 
 set -u
-
 home=${FAKE_GH_HOME:-}
 if [[ -z "$home" ]]; then
   echo "fake gh: FAKE_GH_HOME is not set" >&2
@@ -11,61 +15,191 @@ if [[ -z "$home" ]]; then
 fi
 mkdir -p "$home"
 printf '%s\n' "$*" >> "$home/calls.log"
+ME=test-user
 
-jq_expr=""
-find_opt() { # NAME ARGS...: print the value that follows NAME in ARGS
-  local name=$1; shift
-  local i=1
-  while [[ $i -le $# ]]; do
-    if [[ ${!i} == "$name" ]]; then
-      if [[ $i -lt $# ]]; then printf '%s\n' "${@: $((i + 1)):1}"; return 0; fi
-      return 1
-    fi
-    i=$((i + 1))
+fail() { echo "fake gh: $*" >&2; exit 1; }
+tmpf() { mktemp "$home/tmp.XXXXXX"; }
+
+if [[ ${1:-} == --version ]]; then echo "gh version 9.9.9 (fake)"; exit 0; fi
+
+# ---- argument walk -------------------------------------------------------------
+json="" jqf="" state="" head="" base="" title="" bodyfile="" comment="" addasg="" remasg="" addlabel=""
+draft=0
+pos=()
+while [[ $# -gt 0 ]]; do
+  case $1 in
+    --json) json=1 ;;
+    --jq) jqf=$2; shift ;;
+    --state) state=$2; shift ;;
+    --head) head=$2; shift ;;
+    --base) base=$2; shift ;;
+    --limit) limit=$2; shift ;;
+    --title) title=$2; shift ;;
+    --body-file) bodyfile=$2; shift ;;
+    --comment) comment=$2; shift ;;
+    --add-assignee) addasg=$2; shift ;;
+    --remove-assignee) remasg=$2; shift ;;
+    --add-label) addlabel=$2; shift ;;
+    --draft) draft=1 ;;
+    --paginate) ;;
+    --*) fail "unsupported flag: $1" ;;
+    *) pos+=("$1") ;;
+  esac
+  shift
+done
+cmd=${pos[0]:-}; action=${pos[1]:-}; target=${pos[2]:-}
+
+# apply FILE: print a fixture, with the caller's --jq filter applied when given.
+apply() {
+  local f=$1
+  [[ -f "$f" ]] || fail "missing fixture $f"
+  if [[ -n "$jqf" ]]; then jq -r "$jqf" "$f"; else cat "$f"; fi
+}
+
+# with_file FILE JQPROG NAME VALUE [NAME VALUE...]: run jq on FILE with optional
+# --arg bindings, write the result to a temp file and print its path.
+# with_file FILE JQPROG [--arg NAME VALUE]...: run jq on FILE with the given --arg /
+# --argjson bindings (each takes a flag, a name and a value), write the result to a
+# temp file and print its path.
+with_file() {
+  local f=$1 prog=$2 out
+  shift 2
+  local args=()
+  while [[ $# -gt 0 ]]; do
+    args+=("--${1#--}" "$2" "$3")
+    shift 3
   done
-  return 1
-}
-
-args=("$@")
-jq_expr=$(find_opt --jq ${args[@]+"${args[@]}"} || true)
-
-apply() { # FILE: print the fixture, with the jq filter applied when one was given
-  local file=$1
-  if [[ ! -f "$file" ]]; then
-    echo "fake gh: missing fixture $file" >&2
-    exit 1
+  out=$(tmpf)
+  if [[ ${#args[@]} -gt 0 ]]; then
+    jq "${args[@]}" "$prog" "$f" > "$out" || fail "jq failed: $prog"
+  else
+    jq "$prog" "$f" > "$out" || fail "jq failed: $prog"
   fi
-  if [[ -n "$jq_expr" ]]; then jq -r "$jq_expr" "$file"; else cat "$file"; fi
+  printf '%s\n' "$out"
 }
 
-mode=${1:-}
-case $mode in
-  --version) echo "gh version 9.9.9 (fake)" ;;
-  auth) exit 0 ;;                      # gh auth status
-  repo)                                # gh repo view --json ... --jq ...
-    apply "$home/repo.json"
-    ;;
+# run_jq FILE JQPROG [NAME VALUE...]: run jq on FILE and print the result.
+run_jq() {
+  local f=$1; shift
+  local t; t=$(with_file "$f" "$@")
+  jq -r "${jqf:-.}" "$t"
+}
+
+require_number() { [[ "$1" =~ ^[0-9]+$ ]] || fail "expected a number, got '$1'"; }
+
+case "$cmd" in
+  auth)
+    exit 0 ;;
+  repo)
+    apply "$home/repo.json" ;;
   api)
-    endpoint=${2:-}
-    endpoint=${endpoint%%\?*}          # strip the query string (per_page=100, ...)
-    case $endpoint in
-      'repos/{owner}/{repo}')                          file="$home/repo-api.json" ;;
-      'repos/{owner}/{repo}/rulesets')                 file="$home/rulesets.json" ;;
-      'repos/{owner}/{repo}/rulesets/'*)               file="$home/rulesets/${endpoint##*/}.json" ;;
-      'repos/{owner}/{repo}/labels')                   file="$home/labels.json" ;;
-      'repos/{owner}/{repo}/rules/branches/'*)         file="$home/rules-branches/${endpoint##*/}.json" ;;
-      'orgs/'*'/teams/'*)                              file="$home/team.json" ;;
-      'user/teams')                                    file="$home/user_teams.json" ;;
-      user)                                            file="$home/user.json" ;;
-      *)
-        echo "fake gh: no fixture for api endpoint '$endpoint'" >&2
-        exit 1
-        ;;
-    esac
-    apply "$file"
-    ;;
+    ep=$action; ep=${ep%%\?*}
+    case "$ep" in
+      user)                     apply "$home/user.json" ;;
+      user/teams*)              apply "$home/user_teams.json" ;;
+      orgs/*/teams/*)           apply "$home/team.json" ;;
+      'repos/{owner}/{repo}')   apply "$home/repo-api.json" ;;
+      'repos/{owner}/{repo}/rulesets')
+        apply "$home/rulesets.json" ;;
+      'repos/{owner}/{repo}/rulesets/'*)
+        apply "$home/rulesets/${ep##*/}.json" ;;
+      'repos/{owner}/{repo}/labels')
+        apply "$home/labels.json" ;;
+      'repos/{owner}/{repo}/rules/branches/'*)
+        apply "$home/rules-branches/${ep##*/}.json" ;;
+      *) fail "no fixture for api endpoint '$ep'" ;;
+    esac ;;
+  issue)
+    if [[ "$action" == "list" ]]; then
+      prog='.'
+      [[ "$state" == open || -z "$state" ]] && prog='[.[] | select(.state == "open")]'
+      run_jq "$home/issues.json" "$prog"
+      exit 0
+    elif [[ "$action" == "view" ]]; then
+      require_number "$target"
+      f=$(with_file "$home/issues.json" '[.[] | select(.number == ('"$target"'))]')
+      [[ $(jq length "$f") -eq 1 ]] || fail "issue $target not found"
+      obj=$(tmpf); jq '.[0]' "$f" > "$obj"
+      jq -r "${jqf:-.}" "$obj"
+      exit 0
+    elif [[ "$action" == "edit" ]]; then
+      require_number "$target"
+      if [[ -n "$addasg" ]]; then
+        login=$ME; [[ "$addasg" == @* ]] || login=$addasg
+        t=$(with_file "$home/issues.json" \
+          'map(if .number == ('"$target"') then .assignees = (if any(.assignees[]?; .login == $me) then .assignees else .assignees + [{"login":$me}] end) else . end)' \
+          --arg me "$login")
+        mv "$t" "$home/issues.json"
+      elif [[ -n "$remasg" ]]; then
+        login=$ME; [[ "$remasg" == @* ]] || login=$remasg
+        t=$(with_file "$home/issues.json" \
+          'map(if .number == ('"$target"') then .assignees = [.assignees[] | select(.login != $me)] else . end)' \
+          --arg me "$login")
+        mv "$t" "$home/issues.json"
+      fi
+      exit 0
+    elif [[ "$action" == "close" ]]; then
+      require_number "$target"
+      t=$(with_file "$home/issues.json" \
+        'map(if .number == ('"$target"') then .state = "CLOSED" else . end)')
+      mv "$t" "$home/issues.json"
+      exit 0
+    fi
+    fail "issue: unsupported action '$action'" ;;
+  pr)
+    case "$action" in
+      list)
+        prog='[.[] | select(($s == "" or $s == "all" or (.state | ascii_downcase) == ($s | ascii_downcase)) and ($h == "" or .headRefName == $h) and ($b == "" or .baseRefName == $b))]'
+        run_jq "$home/prs.json" "$prog" --arg s "${state:-}" --arg h "${head:-}" --arg b "${base:-}"
+        exit 0 ;;
+      view)
+        require_number "$target"
+        f=$(with_file "$home/prs.json" '[.[] | select(.number == ('"$target"'))]')
+        [[ $(jq length "$f") -eq 1 ]] || fail "pr $target not found"
+        obj=$(tmpf); jq '.[0]' "$f" > "$obj"
+        jq -r "${jqf:-.}" "$obj"
+        exit 0 ;;
+      create)
+        body=""; [[ -n "$bodyfile" && -f "$bodyfile" ]] && body=$(cat "$bodyfile")
+        n=$(( $(jq '[.[] | .number] | max // 0' "$home/prs.json") + 1 ))
+        t=$(with_file "$home/prs.json" \
+          '. + [{"number":$n, "state":"OPEN", "isDraft":($d == 1), "baseRefName":$b, "headRefName":$h,
+                 "title":$t, "body":$body, "url":("https://github.com/acme/vn-engine/pull/" + ($n|tostring)),
+                 "author":{"login":$me}, "labels":[]}]' \
+          --arg b "$base" --arg h "$head" --arg t "$title" --arg body "$body" \
+          --argjson n "$n" --argjson d "$draft" --arg me "$ME")
+        mv "$t" "$home/prs.json"
+        echo "https://github.com/acme/vn-engine/pull/$n" ;;
+      edit)
+        require_number "$target"
+        if [[ -n "$bodyfile" && -f "$bodyfile" ]]; then
+          body=$(cat "$bodyfile")
+          t=$(with_file "$home/prs.json" \
+            'map(if .number == ('"$target"') then .body = $body else . end)' arg body "$body")
+          mv "$t" "$home/prs.json"
+        fi
+        if [[ -n "$addlabel" ]]; then
+          t=$(with_file "$home/prs.json" \
+            'map(if .number == ('"$target"') and ([.labels[] | select(. == $l)] | length) == 0 then .labels += [$l] else . end)' \
+            --arg l "$addlabel")
+          mv "$t" "$home/prs.json"
+        fi
+        exit 0 ;;
+      ready)
+        require_number "$target"
+        t=$(with_file "$home/prs.json" 'map(if .number == ('"$target"') then .isDraft = false else . end)')
+        mv "$t" "$home/prs.json"
+        exit 0 ;;
+      close)
+        require_number "$target"
+        t=$(with_file "$home/prs.json" 'map(if .number == ('"$target"') then .state = "CLOSED" else . end)')
+        mv "$t" "$home/prs.json"
+        exit 0 ;;
+      update-branch)
+        exit 0 ;;
+      *) fail "pr: unsupported action '$action'" ;;
+    esac ;;
   *)
-    echo "fake gh: unsupported invocation: wgse-flow test called 'gh $*'" >&2
-    exit 1
-    ;;
+    fail "unsupported invocation: gh $*" ;;
 esac
+exit 0

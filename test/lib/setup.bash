@@ -44,6 +44,9 @@ EOF
   cat > "$FAKE_GH_HOME/repo-api.json" <<EOF
 {"owner":{"type":"$owner_type"},"allow_merge_commit":true,"allow_squash_merge":true,"allow_rebase_merge":true}
 EOF
+  cat > "$FAKE_GH_HOME/user.json" <<'EOF'
+{"login":"test-user"}
+EOF
   cat > "$FAKE_GH_HOME/rulesets.json" <<EOF
 [
  {"id":1,"name":"develop-core","target":"branch","enforcement":"$enforcement"},
@@ -118,4 +121,69 @@ label.release = release
 engine.min_version = 0.1.0
 EOF
   cd "$dir"
+}
+
+# ---- stateful fake-gh helpers (the lifecycle tests drive these) ------------------
+
+wf_fake_reset() {
+  printf '[]\n' > "$FAKE_GH_HOME/prs.json"
+  printf '[]\n' > "$FAKE_GH_HOME/issues.json"
+}
+
+wf_fake_issue() { # NUMBER TITLE [STATE] [ASSIGNEE]
+  local t
+  t=$(jq --argjson n "$1" --arg ti "$2" --arg s "${3:-OPEN}" --arg a "${4:-}" \
+    '. + [{"number":$n, "title":$ti, "state":$s,
+           "assignees":(if $a == "" then [] else [{"login":$a}] end)}]' \
+    "$FAKE_GH_HOME/issues.json") && printf '%s\n' "$t" > "$FAKE_GH_HOME/issues.json"
+}
+
+wf_fake_pr() { # NUMBER HEAD BASE [STATE] [DRAFT] [TITLE] [AUTHOR]
+  local t
+  t=$(jq --argjson n "$1" --arg h "$2" --arg b "$3" --arg s "${4:-OPEN}" --argjson d "${5:-0}" \
+    --arg t "${6:-probe}" --arg u "https://github.com/acme/vn-engine/pull/$1" --arg a "${7:-test-user}" \
+    '. + [{"number":$n, "headRefName":$h, "baseRefName":$b, "state":$s, "isDraft":($d == 1),
+           "title":$t, "url":$u, "author":{"login":$a}, "body":"", "labels":[]}]' \
+    "$FAKE_GH_HOME/prs.json") && printf '%s\n' "$t" > "$FAKE_GH_HOME/prs.json"
+}
+
+# wf_lifecycle_repo: a work clone whose origin is a local bare repository carrying
+# master and develop, plus a wgse-flow.conf and a fresh fake-gh state. Leaves the
+# caller inside the clone on master.
+wf_lifecycle_repo() {
+  wf_fake_reset
+  local base="$WF_TEST_TMP/origin.git" seed="$WF_TEST_TMP/seed" clone="$WF_TEST_TMP/work"
+  git init -q --bare "$base"
+  git init -q -b master "$seed"
+  git -C "$seed" config user.email "test@example.com"
+  git -C "$seed" config user.name "test"
+  printf 'line 1\n' > "$seed/file.txt"
+  git -C "$seed" add -A
+  git -C "$seed" commit -qm "seed"
+  git -C "$seed" branch develop
+  git -C "$seed" push -q "$base" master develop
+  rm -rf "$seed"
+  git clone -q "$base" "$clone"
+  git -C "$clone" config user.email "dev@example.com"
+  git -C "$clone" config user.name "dev"
+  git -C "$clone" branch develop origin/develop
+  git -C "$clone" checkout -q develop
+  cat > "$clone/wgse-flow.conf" <<'EOF'
+branch.product = master
+branch.develop = develop
+prefix.feature = feature/
+prefix.bugfix = bugfix/
+prefix.hotfix = hotfix/
+prefix.release = release/
+releaser.team = acme/releasers
+label.feature = enhancement
+label.bugfix = bug
+label.hotfix = bug
+label.release = release
+engine.min_version = 0.1.0
+EOF
+  git -C "$clone" add wgse-flow.conf
+  git -C "$clone" commit -qm "chore: add the workflow config"
+  git -C "$clone" push -q origin develop
+  cd "$clone"
 }
