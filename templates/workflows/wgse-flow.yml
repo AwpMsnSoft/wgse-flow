@@ -1,0 +1,40 @@
+# wgse-flow: the required `wgse-flow/check` status check.
+#
+# Place at .github/workflows/wgse-flow.yml (git wgse-flow init generates it).
+# Set WGSE_FLOW_REF to the engine version to run; bump it when this project raises
+# engine.min_version. The engine repository must be readable by the workflow token
+# (it is public; private engines need contents:read granted to the token).
+name: wgse-flow
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  check:
+    name: wgse-flow/check
+    runs-on: ubuntu-latest
+    env:
+      WGSE_FLOW_REF: WGSE_FLOW_REF_PLACEHOLDER
+      WGSE_FLOW_PR_NUMBER: ${{ github.event.pull_request.number }}
+      GH_TOKEN: ${{ github.token }}
+      GITHUB_SERVER_URL: ${{ github.server_url }}
+      GITHUB_REPOSITORY: ${{ github.repository }}
+    steps:
+      - name: check out the engine at the pinned version
+        uses: actions/checkout@v4
+        with:
+          repository: AwpMsnSoft/wgse-flow
+          ref: ${{ env.WGSE_FLOW_REF }}
+          path: .wgse-flow
+          persist-credentials: false
+
+      - name: check the pull request against the workflow conventions
+        shell: bash
+        run: |
+          export PATH="$PWD/.wgse-flow:$PATH"
+          git wgse-flow --yes check pr --comment

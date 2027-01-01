@@ -244,6 +244,8 @@ Issue 编号缺省时，交互式列出未认领的开放 Issue 供选择；非�
 
 「阻断」以非零退出码结束，「提示」以零退出码结束，并可在 `--comment` 时把修改指引贴成 PR 评论。fork PR 的分支种按标题类型推断。
 
+实现要点：PR 号取 `--number` 或环境变量 `WGSE_FLOW_PR_NUMBER`（工作流模板会设置）。在 GitHub Actions 下同时输出 `::error` / `::warning` 注解——fork PR 没有写权限，注释会被跳过，注解仍然可见；`--comment` 只维护一条带标记的评论（新建或更新）。Releaser 成员资格查询在令牌无权时降级为提示，真正的门禁是 GitHub 的规则集。规则配置从 PR 树里读取，而 fork PR 只会得到提示，所以改配置影响不到阻断。工作流模板在 `templates/workflows/wgse-flow.yml`，由 `WGSE_FLOW_REF` 固定引擎版本，权限只开「读内容」与「写 pull request」。
+
 ## 6. 配置文件
 
 `wgse-flow.conf` 放在仓库根目录并提交。每行「键 = 值」，`#` 开头是注释；未知键由 `doctor` 警告。

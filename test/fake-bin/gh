@@ -97,8 +97,24 @@ case "$cmd" in
     case "$ep" in
       user)                     apply "$home/user.json" ;;
       user/teams*)              apply "$home/user_teams.json" ;;
-      orgs/*/teams/*)           apply "$home/team.json" ;;
-      'repos/{owner}/{repo}')   apply "$home/repo-api.json" ;;
+      orgs/*/teams/*)
+        if [[ "$ep" == *"/memberships/"* ]]; then
+          login=${ep##*/}
+          [[ -f "$home/memberships.json" ]] || fail "missing fixture memberships.json"
+          state=$(jq -r --arg l "$login" 'if has($l) then .[$l] else "absent" end' "$home/memberships.json")
+          if [[ "$state" == absent ]]; then
+            echo '{"message":"Not Found","documentation_url":"https://docs.github.com/rest"}' >&2
+            exit 1
+          fi
+          echo "$state"
+          exit 0
+        fi
+        apply "$home/team.json" ;;
+      'repos/{owner}/{repo}/issues/'*)
+        if [[ "$ep" == *"/comments" ]]; then printf '[]\n'; exit 0; fi
+        fail "no fixture for api endpoint '$ep'" ;;
+      'repos/{owner}/{repo}')
+        apply "$home/repo-api.json" ;;
       'repos/{owner}/{repo}/rulesets')
         apply "$home/rulesets.json" ;;
       'repos/{owner}/{repo}/rulesets/'*)
@@ -165,7 +181,7 @@ case "$cmd" in
         t=$(with_file "$home/prs.json" \
           '. + [{"number":$n, "state":"OPEN", "isDraft":($d == 1), "baseRefName":$b, "headRefName":$h,
                  "title":$t, "body":$body, "url":("https://github.com/acme/vn-engine/pull/" + ($n|tostring)),
-                 "author":{"login":$me}, "labels":[]}]' \
+                 "author":{"login":$me}, "labels":[], "isCrossRepository":false}]' \
           --arg b "$base" --arg h "$head" --arg t "$title" --arg body "$body" \
           --argjson n "$n" --argjson d "$draft" --arg me "$ME")
         mv "$t" "$home/prs.json"
@@ -194,6 +210,9 @@ case "$cmd" in
         require_number "$target"
         t=$(with_file "$home/prs.json" 'map(if .number == ('"$target"') then .state = "CLOSED" else . end)')
         mv "$t" "$home/prs.json"
+        exit 0 ;;
+      comment)
+        printf '%s\n' "comment on pr $target: ${comment:-$( [[ -n "$bodyfile" && -f "$bodyfile" ]] && cat "$bodyfile")}" >> "$home/calls.log"
         exit 0 ;;
       update-branch)
         exit 0 ;;

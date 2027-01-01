@@ -9,7 +9,7 @@
 #   - bash 3.2 compatible (macOS ships it). No jq: structured output goes through gh --jq.
 #     Empty-array expansions always use the "${arr[@]+${arr[@]}}" idiom (set -u on bash 3.2).
 
-WF_VERSION="0.3.0"
+WF_VERSION="0.4.0"
 WF_CONFIG_NAME="wgse-flow.conf"
 WF_CHECK_NAME="wgse-flow/check"
 WF_GH_MIN_VERSION="2.53.0"   # `gh pr update-branch` (used by sync) first shipped in 2.53.0 (2024-07-17); the other gh calls the engine makes are older
@@ -375,8 +375,13 @@ wf_init() {
   [[ -f "$module" ]] || wf_fail "$WF_EXIT_FAIL" "'$WF_COMMAND' is not available in wgse-flow $WF_VERSION yet"
   # shellcheck source=/dev/null
   . "$module"
-  if [[ -n "$sub" ]]; then wf_cmd_work "$group" "$sub" "${WF_ARGS[@]:2}"
-  else "wf_cmd_$group" "${WF_ARGS[@]:1}"; fi
+  if [[ "$group" == check ]]; then
+    wf_cmd_check "${WF_ARGS[@]:1}"
+  elif [[ -n "$sub" ]]; then
+    wf_cmd_work "$group" "$sub" "${WF_ARGS[@]:2}"
+  else
+    "wf_cmd_$group" "${WF_ARGS[@]:1}"
+  fi
   wf_finish
 }
 

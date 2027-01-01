@@ -47,6 +47,9 @@ EOF
   cat > "$FAKE_GH_HOME/user.json" <<'EOF'
 {"login":"test-user"}
 EOF
+  cat > "$FAKE_GH_HOME/memberships.json" <<'EOF'
+{"test-user":"active"}
+EOF
   cat > "$FAKE_GH_HOME/rulesets.json" <<EOF
 [
  {"id":1,"name":"develop-core","target":"branch","enforcement":"$enforcement"},
@@ -143,7 +146,7 @@ wf_fake_pr() { # NUMBER HEAD BASE [STATE] [DRAFT] [TITLE] [AUTHOR]
   t=$(jq --argjson n "$1" --arg h "$2" --arg b "$3" --arg s "${4:-OPEN}" --argjson d "${5:-0}" \
     --arg t "${6:-probe}" --arg u "https://github.com/acme/vn-engine/pull/$1" --arg a "${7:-test-user}" \
     '. + [{"number":$n, "headRefName":$h, "baseRefName":$b, "state":$s, "isDraft":($d == 1),
-           "title":$t, "url":$u, "author":{"login":$a}, "body":"", "labels":[]}]' \
+           "title":$t, "url":$u, "author":{"login":$a}, "body":"", "labels":[], "isCrossRepository":false}]' \
     "$FAKE_GH_HOME/prs.json") && printf '%s\n' "$t" > "$FAKE_GH_HOME/prs.json"
 }
 

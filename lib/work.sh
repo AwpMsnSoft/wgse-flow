@@ -148,6 +148,24 @@ wf_stage_label() {
   esac
 }
 
+# wf_closes_present BODY ISSUE: does a PR body link Issue N with a closing keyword?
+wf_closes_present() {
+  printf '%s' "$1" | grep -Eiq "(close[sd]?|fix(e[sd])?|resolve[sd]?) +#${2}\b"
+}
+
+# wf_target_problem KIND BASE: print why BASE is not a valid target branch for a PR of
+# KIND, or nothing when it is valid.
+wf_target_problem() {
+  local dev prd pfx_rl
+  dev=$(wf_cfg branch.develop); prd=$(wf_cfg branch.product); pfx_rl=$(wf_cfg prefix.release)
+  case $1 in
+    feature) [[ "$2" == "$dev" ]] || echo "a feature pull request targets $dev, not $2" ;;
+    bugfix)  [[ "$2" == "$dev" || "$2" == "$pfx_rl"* ]] || echo "a bugfix pull request targets $dev or a release branch, not $2" ;;
+    hotfix)  [[ "$2" == "$prd" ]] || echo "a hotfix pull request targets $prd, not $2" ;;
+    release) [[ "$2" == "$prd" ]] || echo "a release pull request targets $prd, not $2" ;;
+  esac
+}
+
 # wf_branch_names KIND: print the unique names of the work branches of KIND, taking the
 # union of the local branches and origin's branches, sorted. The caller decides for each
 # name whether it is local, remote or both (wf_local_has / wf_remote_has).

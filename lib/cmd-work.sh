@@ -65,10 +65,6 @@ wf_claim_step() { # ISSUE ASSIGNEES
   fi
 }
 
-wf_closes_present() { # BODY ISSUE
-  printf '%s' "$1" | grep -Eiq "(close[sd]?|fix(e[sd])?|resolve[sd]?) +#${2}\b"
-}
-
 # ---- start ---------------------------------------------------------------------
 
 wf_work_start() {
@@ -409,7 +405,7 @@ wf_work_list() {
     emit_row "$ph" "${WM_ISSUE:-}" "$pn" "review" "OPEN" "$pt" "$pa"
   done <<< "$prs_open"
 
-  [[ -z "$rows" ]] || printf '%s\n' "$rows"
+  [[ $WF_JSON -eq 1 ]] || printf '%s\n' "$rows"
   wf_result_raw branches "$out]"
   wf_next "git wgse-flow status <branch>"
   wf_finish "$kind branches listed"

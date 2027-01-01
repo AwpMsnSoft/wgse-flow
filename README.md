@@ -4,11 +4,11 @@ A GitFlow-style branch workflow that lands everything on GitHub through pull req
 `wgse-flow` is a single bash script installed as a git subcommand: humans run
 `git wgse-flow`, and AI committers run the same commands with `--agent`.
 
-**Status: stage 1 skeleton, done on 2026-12-31** (see `docs/architecture.md`, Chinese).
-Working today: `git wgse-flow doctor`, `--version`, `-h`, global option parsing, exit
-codes and the AI strict-mode boundary. The lifecycle commands
-(`feature|bugfix|hotfix|release start|publish|finish|abandon`) and the `check`/`init`
-commands arrive in the next stages of the roadmap.
+**Status: stages 1–3 of the roadmap** (see `docs/architecture.md`, Chinese; the real-GitHub
+smoke report is `docs/smoke.md`). Working today: `doctor`, the Feature and Bugfix
+lifecycle (`start`, `publish`, `finish`, `abandon`, `track`, `list`), `status`, `sync`,
+`check` and `--version` / `-h`. Hotfix and Release commands and `init` arrive in the
+next stages.
 
 Note: git intercepts `git wgse-flow --help` and looks for a manual page, so use `-h`
 or the `help` command instead.
@@ -30,20 +30,39 @@ Requirements at runtime: bash 3.2+, git, and the GitHub CLI (`gh`) 2.53 or newer
 jq. Pushing commits that add or change `.github/workflows/*` also requires a gh token
 with the `workflow` scope (`gh auth refresh -h github.com -s workflow`).
 
-## Usage (stage 1)
+## Usage
 
 ```bash
-git wgse-flow doctor          # verify environment, repo and GitHub-side configuration
-git wgse-flow doctor --json   # same, one JSON object on stdout for tools
+git wgse-flow doctor                    # environment, repo and GitHub-side configuration
+git wgse-flow feature start <issue>     # branch from develop, claim the issue
+git wgse-flow feature publish           # push, open or update the pull request
+git wgse-flow status                    # where the branch is and what to do next
+git wgse-flow sync                      # update the branch from its base
+git wgse-flow feature finish            # after the PR was merged on GitHub
+git wgse-flow feature abandon --reason "…"
+git wgse-flow feature list
+git wgse-flow check pr --number <N> --comment
 git wgse-flow help
 ```
 
+Every command accepts `--yes` (non-interactive), `--dry-run` (prechecks and the plan
+only), `--json` (one JSON object on stdout; progress on stderr) and `--agent` (the AI
+committer boundary: strict by default). Exit codes: 0 ok, 1 failed, 2 usage, 3
+precheck, 4 permission, 5 waiting on GitHub, 6 external command failed (rerun resumes).
+
 `doctor` checks, among other things, that `develop` is the GitHub default branch, that
-all three merge methods are enabled (the rulesets do the restricting), that the six
+all three merge methods are enabled (the rulesets do the restricting), that the five
 rulesets from the design exist with the right rules and Releaser bypass, that `v*`
 tags are restricted to the Releaser team, and that the `wgse-flow/check` status check
 is required on `develop` and `master`. It reads a `wgse-flow.conf` from the repository
 root; `templates/wgse-flow.conf` is the starting point.
+
+`check pr` is the required status check: same-repository pull requests are blocked on
+the target branch, branch name, Issue alignment, title type and (for release/hotfix)
+the author's Releaser membership; fork pull requests only get hints. Under GitHub
+Actions it emits `::error`/`::warning` annotations, and `--comment` keeps one comment on
+the pull request up to date. `templates/workflows/wgse-flow.yml` is the workflow;
+`templates/rulesets/` holds importable rulesets.
 
 ## Development
 
