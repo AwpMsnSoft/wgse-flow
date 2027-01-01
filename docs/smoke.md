@@ -72,7 +72,7 @@ back-merge PR（master → develop）无法以 merge commit 合入只许 squash 
 | 5 | v0.4.2：标题改回 | ⚠️ 检查转绿，但旧评论留在已通过的 PR 上 |
 | 6 | v0.4.3：通过且无待办时撤掉旧评论 | ✅ 评论数 1 → 0 |
 | 7 | 必需检查 `wgse-flow/check` 由真工作流满足 | ✅ PR #8 `mergeable: MERGEABLE`（`BLOCKED` 只因需要 1 个批准，Releaser 可绕过） |
-| 8 | 外部（fork）PR 只给提示、不阻断 | ⏸ 未做：需要一个真实的 fork，待定 |
+| 8 | 外部（fork）PR 只给提示、不阻断 | ✅ 见下「外部（fork）PR 验证」一节 |
 | 9 | 引擎自身 CI（ubuntu / macOS / Windows） | ❌ 连红四次（见教训 5）→ `796aa9d` 三平台全绿 |
 | 10 | v0.4.4：PR 评论超过一页时仍更新同一条评论、doctor 的标签跨页仍判 ok | ✅ 假 gh 的分页模拟覆盖（见教训 8）；真机上没有为此制造 100 条评论 |
 
@@ -86,8 +86,18 @@ back-merge PR（master → develop）无法以 merge commit 合入只许 squash 
 6. **`gh pr checks --watch` 会在新运行登记前拿着上一次的结果直接退出**。等待某一次运行要用 `gh run watch <run-id>`。
 7. `actions/checkout@v4` 仍指向已弃用的 Node 20（运行时有注解警告）。模板与引擎 CI 升到 v7，它要求 runner ≥ 2.327.1。
 8. **`gh api --paginate --jq` 每页执行一次过滤式**。在一个有 232 条评论的真实 issue 上，`--jq 'length'` 输出的是 `100` `100` `32` 三行，而 `--slurp` 又不能与 `--jq` 搭配。原先定位评论的写法 `[…][0].id` 在多页时输出多行，评论超过 100 条的 PR 上会每次运行都重复发新评论。v0.4.4 起跨页取值一律「每行一条、取第一行」（`check` 定位评论、`doctor` 核对标签），假 gh 也按页切开数组（`FAKE_GH_PAGE_SIZE` 可调页大小）。这是复查代码时发现的，没有在真机上触发。
+9. **fork PR 上的安装令牌强制只读**。`pull_request` 事件来自 fork 时，工作流声明的 `permissions: pull-requests: write` 提不了权：列出评论（读）成功，发评论被拒，引擎降级为一条 warning。fork PR 的提示通道就是注解，这正是 §5.9 预写的行为，真机坐实。
+
+## 外部（fork）PR 验证
+
+把试验田 fork 到 MiracleSNeko（`MiracleSNeko/wgse-flow-pilot`），从 fork 以不合规的分支名 `patch-1` 和无类型标题向 develop 提了 PR #9（探针，已关闭，fork 里的探针分支已删）：
+
+- 两处违规都降级为 **hint**，`check pr` 以 0 退出，必需检查 SUCCESS——引擎不挡外部贡献者；
+- `::warning` 注解 ×2 出现在检查运行上（标题、分支名）；
+- 评论按设计跳过（见教训 9）；
+- PR 的 `mergeStateStatus` 为 BLOCKED：外部 PR 同样要过 develop 的审批规则。门禁在 GitHub——符合 ADR 0009 与 0010。
+- 探针分支基于尚未合并的 PR #8 的头提交，所以运行的正是真工作流（v0.4.4）；这与合并后 develop 上的行为一致。
 
 ## 未验证项
 
-- 外部（fork）PR 的提示路径：`isCrossRepository` 判定、`::warning` 注解、对 fork PR 的评论权限，都只有假 gh 的单元测试覆盖。需要 fork 一个真实仓库并从 fork 向试验田的 develop 提 PR；验证后关闭 PR 并删除 fork。
 - 安装令牌查询 Releaser 成员资格（`GET /orgs/{org}/teams/{slug}/memberships/{user}`）得到什么。引擎对 403 降级为提示，但若 GitHub 答的是 404，就会被误读成「不是 Releaser」而阻断发布 PR。这要等阶段 4 在真实的 Release PR 上验证。

@@ -4,9 +4,8 @@ A GitFlow-style branch workflow that lands everything on GitHub through pull req
 `wgse-flow` is a single bash script installed as a git subcommand: humans run
 `git wgse-flow`, and AI committers run the same commands with `--agent`.
 
-**Status: stages 1–2 of the roadmap complete; stage 3 (`check` and its workflow) verified
-on GitHub for same-repository pull requests, fork pull requests still to verify** (see
-`docs/architecture.md`, Chinese; the real-GitHub reports are in `docs/smoke.md`). Working
+**Status: stages 1–3 of the roadmap complete** (see `docs/architecture.md`, Chinese; the
+real-GitHub reports are in `docs/smoke.md`). Working
 today: `doctor`, the Feature and Bugfix
 lifecycle (`start`, `publish`, `finish`, `abandon`, `track`, `list`), `status`, `sync`,
 `check` and `--version` / `-h`. Hotfix and Release commands and `init` arrive in the
@@ -61,7 +60,9 @@ root; `templates/wgse-flow.conf` is the starting point.
 
 `check pr` is the required status check: same-repository pull requests are blocked on
 the target branch, branch name, Issue alignment, title type and (for release/hotfix)
-the author's Releaser membership; fork pull requests only get hints. Under GitHub
+the author's Releaser membership; fork pull requests only get hints, and their
+read-only workflow token cannot post comments, so the hints travel as annotations.
+Under GitHub
 Actions it emits `::error`/`::warning` annotations, and `--comment` keeps one comment on
 the pull request in step with the findings - and removes it once a run finds none.
 `templates/workflows/wgse-flow.yml` is the workflow. It checks out the pull request (the
