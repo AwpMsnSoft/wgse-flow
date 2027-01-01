@@ -409,7 +409,7 @@ wf_work_list() {
     emit_row "$ph" "${WM_ISSUE:-}" "$pn" "review" "OPEN" "$pt" "$pa"
   done <<< "$prs_open"
 
-  [[ $WF_JSON -eq 1 ]] || printf '%s' "$rows"
+  [[ -z "$rows" ]] || printf '%s\n' "$rows"
   wf_result_raw branches "$out]"
   wf_next "git wgse-flow status <branch>"
   wf_finish "$kind branches listed"
