@@ -116,8 +116,8 @@ EOF
   wf_world GOOD
   # the design gives the Releaser team a plain ("always") bypass on version tags; a tag
   # is not a pull request, so "for pull requests only" is the wrong mode there
-  cat > "$FAKE_GH_HOME/rulesets/6.json" <<'EOF'
-{"id":6,"target":"tag","conditions":{"ref_name":{"include":["v*"]}},
+  cat > "$FAKE_GH_HOME/rulesets/5.json" <<'EOF'
+{"id":5,"target":"tag","conditions":{"ref_name":{"include":["v*"]}},
  "bypass_actors":[{"actor_id":777,"actor_type":"Team","bypass_mode":"pull_request"}],
  "rules":[{"type":"creation"},{"type":"update"},{"type":"deletion"}]}
 EOF
