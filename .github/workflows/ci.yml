@@ -16,7 +16,7 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: record the bash the suite will run under
         run: env bash --version | head -1
       - name: install bats-core
