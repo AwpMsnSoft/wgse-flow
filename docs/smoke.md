@@ -54,3 +54,40 @@ back-merge PR（master → develop）无法以 merge commit 合入只许 squash 
 ## 未验证项
 
 - 非 team Member 对 master 探针 PR 的复核（PR #5 已按指示关闭未合并）。其余全部机制均已验证，或按预期失败。
+
+---
+
+# 阶段 3 真机验证：`check` 作为必需状态检查
+
+日期：2027-01-01。试验田同上。载体是试验田的 PR #8（分支 `feature/6-real-check-workflow`，Issue #6）：它用 `templates/workflows/wgse-flow.yml` 换掉占位的 `zz-min` 工作流。每发现一处问题就发一个引擎补丁版本，再在 PR 里重新固定 `WGSE_FLOW_REF`——这个 PR 因此成了「检查检查它自己的那份工作流」。
+
+## 验证结果
+
+| # | 验证项 | 结果 |
+|---|---|---|
+| 1 | v0.4.0 首次运行 | ❌ 4 秒失败：`wgse-flow: error: not inside a git repository`（退出码 3） |
+| 2 | v0.4.1（工作流先检出 PR） | ❌ 6 秒失败：`gh api user` → `Resource not accessible by integration`（HTTP 403） |
+| 3 | v0.4.2：通过路径 | ✅ 10 秒，5 条 `ok`（标题类型、分支名、目标分支、Issue 开放、正文链接），检查 SUCCESS，无注解、无评论 |
+| 4 | v0.4.2：阻断路径——临时把 PR #8 的标题改成无类型标题（触发 `edited`） | ✅ 检查失败（退出码 1）；注解 `failure: title: title is not a Conventional Commits subject…`；`github-actions[bot]` 发出「Must fix」评论 |
+| 5 | v0.4.2：标题改回 | ⚠️ 检查转绿，但旧评论留在已通过的 PR 上 |
+| 6 | v0.4.3：通过且无待办时撤掉旧评论 | ✅ 评论数 1 → 0 |
+| 7 | 必需检查 `wgse-flow/check` 由真工作流满足 | ✅ PR #8 `mergeable: MERGEABLE`（`BLOCKED` 只因需要 1 个批准，Releaser 可绕过） |
+| 8 | 外部（fork）PR 只给提示、不阻断 | ⏸ 未做：需要一个真实的 fork，待定 |
+| 9 | 引擎自身 CI（ubuntu / macOS / Windows） | ❌ 连红四次（见教训 5）→ `796aa9d` 三平台全绿 |
+| 10 | v0.4.4：PR 评论超过一页时仍更新同一条评论、doctor 的标签跨页仍判 ok | ✅ 假 gh 的分页模拟覆盖（见教训 8）；真机上没有为此制造 100 条评论 |
+
+## 踩坑与教训
+
+1. **工作流必须先检出 PR，再检出引擎**。引擎从合并提交里读 `wgse-flow.conf`；单独检出的引擎不是一个可检查的仓库。v0.4.1 起模板多了一步「check out the pull request」，并且没有这一步时，在 Actions 下报错会直接点名它。
+2. **`GITHUB_TOKEN` 没有「当前用户」**。它是安装令牌，`GET /user` 一律 403。引擎原先在每条命令前读登录人；v0.4.2 起只在以用户身份行动时才读（`wf_user_require`：`start` 认领 Issue、`abandon` 释放 Issue）。只读命令要的是仓库，不是用户。
+3. **`pull-requests: write` 就够用**。安装令牌可以列出、发布、修改、删除 PR 评论（署名 `github-actions[bot]`）。`::error` / `::warning` 写在步骤的 stdout 上，成为检查运行上的注解；`%` 与换行要转义，否则标题或分支名会破坏命令格式。
+4. **通过的检查要撤掉旧评论**，否则一个已经全绿的 PR 上一直挂着「Must fix」。
+5. **本机全绿不等于 CI 全绿**。新增测试里有一条断言「不在 Actions 下就没有 CI 提示」，而 Actions 运行器天生带着 `GITHUB_ACTIONS=true`，引擎 CI 因此连红四次（`a2b5757`、`7676caa`、`b7623e9`、`0f68214`）。断言环境变量的测试要双向钉死（`env -u` 与显式置值各一次）；推送前用 `GITHUB_ACTIONS=true ./test/run.sh` 复跑一遍。这是第二次带着红 CI 推送（第一次是 `4e5780c`）。
+6. **`gh pr checks --watch` 会在新运行登记前拿着上一次的结果直接退出**。等待某一次运行要用 `gh run watch <run-id>`。
+7. `actions/checkout@v4` 仍指向已弃用的 Node 20（运行时有注解警告）。模板与引擎 CI 升到 v7，它要求 runner ≥ 2.327.1。
+8. **`gh api --paginate --jq` 每页执行一次过滤式**。在一个有 232 条评论的真实 issue 上，`--jq 'length'` 输出的是 `100` `100` `32` 三行，而 `--slurp` 又不能与 `--jq` 搭配。原先定位评论的写法 `[…][0].id` 在多页时输出多行，评论超过 100 条的 PR 上会每次运行都重复发新评论。v0.4.4 起跨页取值一律「每行一条、取第一行」（`check` 定位评论、`doctor` 核对标签），假 gh 也按页切开数组（`FAKE_GH_PAGE_SIZE` 可调页大小）。这是复查代码时发现的，没有在真机上触发。
+
+## 未验证项
+
+- 外部（fork）PR 的提示路径：`isCrossRepository` 判定、`::warning` 注解、对 fork PR 的评论权限，都只有假 gh 的单元测试覆盖。需要 fork 一个真实仓库并从 fork 向试验田的 develop 提 PR；验证后关闭 PR 并删除 fork。
+- 安装令牌查询 Releaser 成员资格（`GET /orgs/{org}/teams/{slug}/memberships/{user}`）得到什么。引擎对 403 降级为提示，但若 GitHub 答的是 404，就会被误读成「不是 Releaser」而阻断发布 PR。这要等阶段 4 在真实的 Release PR 上验证。

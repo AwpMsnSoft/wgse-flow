@@ -4,8 +4,10 @@ A GitFlow-style branch workflow that lands everything on GitHub through pull req
 `wgse-flow` is a single bash script installed as a git subcommand: humans run
 `git wgse-flow`, and AI committers run the same commands with `--agent`.
 
-**Status: stages 1–3 of the roadmap** (see `docs/architecture.md`, Chinese; the real-GitHub
-smoke report is `docs/smoke.md`). Working today: `doctor`, the Feature and Bugfix
+**Status: stages 1–2 of the roadmap complete; stage 3 (`check` and its workflow) verified
+on GitHub for same-repository pull requests, fork pull requests still to verify** (see
+`docs/architecture.md`, Chinese; the real-GitHub reports are in `docs/smoke.md`). Working
+today: `doctor`, the Feature and Bugfix
 lifecycle (`start`, `publish`, `finish`, `abandon`, `track`, `list`), `status`, `sync`,
 `check` and `--version` / `-h`. Hotfix and Release commands and `init` arrive in the
 next stages.
@@ -61,10 +63,11 @@ root; `templates/wgse-flow.conf` is the starting point.
 the target branch, branch name, Issue alignment, title type and (for release/hotfix)
 the author's Releaser membership; fork pull requests only get hints. Under GitHub
 Actions it emits `::error`/`::warning` annotations, and `--comment` keeps one comment on
-the pull request up to date. `templates/workflows/wgse-flow.yml` is the workflow: it
-checks out the pull request (the engine reads `wgse-flow.conf` from its merge commit),
-checks out the engine at the version pinned in `WGSE_FLOW_REF`, then runs the check;
-`templates/rulesets/` holds importable rulesets.
+the pull request in step with the findings - and removes it once a run finds none.
+`templates/workflows/wgse-flow.yml` is the workflow. It checks out the pull request (the
+engine reads `wgse-flow.conf` from its merge commit), then the engine at the version
+pinned in `WGSE_FLOW_REF`, and runs the check; `templates/rulesets/` holds importable
+rulesets.
 
 ## Development
 
