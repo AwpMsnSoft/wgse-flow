@@ -125,3 +125,13 @@ EOF
   [ "$status" -eq 0 ]
   [ "$(jq -r '[.checks[] | select(.id == "rulesets.tags") | .status][0]' <<<"$output")" = "warn" ]
 }
+
+@test "doctor reads labels and rulesets across pages" {
+  wf_repo_with_config
+  wf_world GOOD
+  # gh runs a --jq filter once per page; with one row per page the lists still hold
+  FAKE_GH_PAGE_SIZE=1 run --separate-stderr git wgse-flow doctor --json
+  [ "$status" -eq 0 ]
+  [ "$(wf_error_ids "$output")" = "" ]
+  [ "$(jq -r '[.checks[] | select(.id | startswith("labels.")) | .status] | join(",")' <<<"$output")" = "ok,ok,ok,ok" ]
+}

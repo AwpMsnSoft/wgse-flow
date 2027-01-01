@@ -245,8 +245,11 @@ wf_check_releaser_problem() {
 wf_check_comment() {
   local number=$1 enabled=$2 cid=""
   [[ $enabled -eq 1 ]] || return 0
+  # gh runs a --jq filter once per page: the filter prints one id per marked comment and
+  # must not reduce across pages. The first one is the comment to update or remove.
   cid=$(wf_gh_scalar gh api "repos/{owner}/{repo}/issues/$number/comments" --paginate \
-    --jq '[.[] | select(.body | contains("<!-- wgse-flow:check -->"))][0].id' 2>/dev/null) || cid=""
+    --jq '.[] | select(.body | contains("<!-- wgse-flow:check -->")) | .id' 2>/dev/null) || cid=""
+  cid=${cid%%$'\n'*}
   if [[ $WF_BLOCKING -eq 0 && $WF_HINTS -eq 0 ]]; then
     [[ "$cid" =~ ^[0-9]+$ ]] || return 0
     gh api -X DELETE "repos/{owner}/{repo}/issues/comments/$cid" >/dev/null 2>&1 \

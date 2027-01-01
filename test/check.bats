@@ -211,3 +211,30 @@ link_closes() { # PR_NUMBER ISSUE_NUMBER: give the PR a body that links its issu
   [ "$status" -eq 0 ]
   [ "$(jq 'length' "$c")" = "0" ]
 }
+
+@test "the check comment is found across pages: gh runs the filter once per page" {
+  wf_lifecycle_repo
+  wf_world GOOD
+  wf_fake_issue 12 "Add login"
+  wf_fake_pr 1 "feature/12-add-login" develop OPEN 0 "fix: wrong kind"
+  link_closes 1 12
+  local c="$FAKE_GH_HOME/comments.json" i
+  # three other comments and pages of two: the check's comment lands on a third page
+  printf 'just a review remark\n' > "$FAKE_GH_HOME/noise.md"
+  for i in 1 2 3; do gh pr comment 1 --body-file "$FAKE_GH_HOME/noise.md"; done
+  FAKE_GH_PAGE_SIZE=2 run git wgse-flow --yes check pr --number 1 --comment
+  [ "$status" -eq 1 ]
+  [ "$(jq 'length' "$c")" = "4" ]
+  [[ "$(jq -r '.[3].body' "$c")" == *"Must fix"* ]]
+  # still blocked: the comment on the third page is updated, not duplicated
+  FAKE_GH_PAGE_SIZE=2 run git wgse-flow --yes check pr --number 1 --comment
+  [ "$status" -eq 1 ]
+  [ "$(jq 'length' "$c")" = "4" ]
+  # clean: that same comment is removed
+  jq 'map(.title = "feat: Add login (#12)")' "$FAKE_GH_HOME/prs.json" \
+    > "$FAKE_GH_HOME/prs.tmp" && mv "$FAKE_GH_HOME/prs.tmp" "$FAKE_GH_HOME/prs.json"
+  FAKE_GH_PAGE_SIZE=2 run git wgse-flow --yes check pr --number 1 --comment
+  [ "$status" -eq 0 ]
+  [ "$(jq 'length' "$c")" = "3" ]
+  [[ "$(jq -r 'map(.body) | join(" ")' "$c")" != *"wgse-flow:check"* ]]
+}

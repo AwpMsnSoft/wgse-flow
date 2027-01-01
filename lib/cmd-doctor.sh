@@ -225,13 +225,15 @@ wf_doctor_github() {
 
 wf_doctor_labels() {
   local names="" want kind
-  wf_capture names gh api "repos/{owner}/{repo}/labels" --paginate --jq '[.[].name] | join(",")' || {
+  # one name per line: gh runs a --jq filter once per page, and a list joined with
+  # commas would come apart at every page boundary
+  wf_capture names gh api "repos/{owner}/{repo}/labels" --paginate --jq '.[].name' || {
     wf_d_check labels warn "cannot list labels through gh (${WF_LAST_ERR:-unknown})"; return 0
   }
   for kind in feature bugfix hotfix release; do
     want="$(wf_cfg "label.$kind")"
     [[ -n "$want" ]] || continue
-    if [[ ",$names," == *",$want,"* ]]; then
+    if printf '%s\n' "$names" | grep -Fxq -- "$want"; then
       wf_d_check "labels.$kind" ok "'$want'"
     else
       wf_d_check "labels.$kind" warn "label '$want' does not exist in the repository yet (publish skips missing labels)"
