@@ -21,7 +21,7 @@
 | 13 | 非 team Member 创建 `v9.9.9-probe` 标签（网页 Release 流程） | ✅ 被拒（Restrict creations） |
 | 14 | 修订后的 develop（允许 squash+merge）：back-merge PR 以 **Create a merge commit** 由 Releaser 合入 | ✅ `59f2214`，双亲 |
 | 15 | **祖先校验**：develop 包含 `v1.0.0` 所指提交作为祖先（`finish` 第二段的判据） | ✅ `git merge-base --is-ancestor` 通过 |
-| 16 | 非 team Member 对 master 探针 PR（合并按钮禁用） | ⏳ 探针分支重置到 master 后待 awp9835 复核一次 |
+| 16 | 非 team Member 对 master 探针 PR（合并按钮禁用） | ⏸ 跳过：探针 PR（#5）与 master 有冲突的版本被看到时未能区分原因，重建为无冲突版本后按指示未再复核；已关闭 PR 并删除分支。依据间接成立：PR 4 对 awp9835 只灰置按钮而无 bypass 勾选框（#12），Restrict updates 未见反证 |
 
 ## 关键发现：bypass 豁免不了合并方式（ADR 0005 修订）
 
@@ -53,4 +53,4 @@ back-merge PR（master → develop）无法以 merge commit 合入只许 squash 
 
 ## 未验证项
 
-- 非 team Member 对 master 探针 PR 的复核（探针分支重建在 master 上消除冲突后，待 awp9835 最后看一眼）。除此之外，设计在真 GitHub 上的全部机制均已验证或按预期失败。
+- 非 team Member 对 master 探针 PR 的复核（PR #5 已按指示关闭未合并）。其余全部机制均已验证，或按预期失败。
