@@ -174,3 +174,39 @@ link_closes() { # PR_NUMBER ISSUE_NUMBER: give the PR a body that links its issu
   [ "$status" -eq 0 ]
   [ "$(jq -r .blocking <<<"$output")" = "0" ]
 }
+
+@test "the check comment follows the findings: posted, updated, then removed" {
+  wf_lifecycle_repo
+  wf_world GOOD
+  wf_fake_issue 12 "Add login"
+  wf_fake_pr 1 "feature/12-add-login" develop OPEN 0 "fix: wrong kind"
+  link_closes 1 12
+  local c="$FAKE_GH_HOME/comments.json"
+  # a blocking finding posts one comment
+  run git wgse-flow --yes check pr --number 1 --comment
+  [ "$status" -eq 1 ]
+  [ "$(jq 'length' "$c")" = "1" ]
+  local cid
+  cid=$(jq -r '.[0].id' "$c")
+  [[ "$(jq -r '.[0].body' "$c")" == *"Must fix"* ]]
+  [[ "$(jq -r '.[0].body' "$c")" == *'**title**'* ]]
+  # a different blocking finding updates that comment instead of adding a second one
+  jq 'map(.title = "feat: Add login (#12)" | .body = "no link here")' \
+    "$FAKE_GH_HOME/prs.json" > "$FAKE_GH_HOME/prs.tmp" \
+    && mv "$FAKE_GH_HOME/prs.tmp" "$FAKE_GH_HOME/prs.json"
+  run git wgse-flow --yes check pr --number 1 --comment
+  [ "$status" -eq 1 ]
+  [ "$(jq 'length' "$c")" = "1" ]
+  [ "$(jq -r '.[0].id' "$c")" = "$cid" ]
+  [[ "$(jq -r '.[0].body' "$c")" == *'**issue**'* ]]
+  [[ "$(jq -r '.[0].body' "$c")" != *'**title**'* ]]
+  # once the pull request is clean the comment must not keep saying "must fix"
+  link_closes 1 12
+  run git wgse-flow --yes check pr --number 1 --comment
+  [ "$status" -eq 0 ]
+  [ "$(jq 'length' "$c")" = "0" ]
+  # and a clean run without an earlier comment leaves nothing behind
+  run git wgse-flow --yes check pr --number 1 --comment
+  [ "$status" -eq 0 ]
+  [ "$(jq 'length' "$c")" = "0" ]
+}

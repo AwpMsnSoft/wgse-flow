@@ -131,6 +131,7 @@ EOF
 wf_fake_reset() {
   printf '[]\n' > "$FAKE_GH_HOME/prs.json"
   printf '[]\n' > "$FAKE_GH_HOME/issues.json"
+  rm -f "$FAKE_GH_HOME/comments.json"
 }
 
 wf_fake_issue() { # NUMBER TITLE [STATE] [ASSIGNEE]

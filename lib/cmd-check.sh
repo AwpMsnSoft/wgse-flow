@@ -238,12 +238,22 @@ wf_check_releaser_problem() {
   return 0
 }
 
-# wf_check_comment NUMBER ENABLED: post or update one PR comment summarizing the
-# findings. Never fatal: a missing permission only skips the comment.
+# wf_check_comment NUMBER ENABLED: keep one marked comment in step with the findings.
+# It is posted or updated while there is something to fix and removed once a run finds
+# nothing - a green pull request must not keep saying "must fix". Never fatal: a missing
+# permission only skips the comment.
 wf_check_comment() {
-  local number=$1 enabled=$2
-  [[ $enabled -eq 1 && $WF_HINTS -gt 0 || $enabled -eq 1 && $WF_BLOCKING -gt 0 ]] || return 0
-  local f="$WF_TMPDIR/comment.md" cid=""
+  local number=$1 enabled=$2 cid=""
+  [[ $enabled -eq 1 ]] || return 0
+  cid=$(wf_gh_scalar gh api "repos/{owner}/{repo}/issues/$number/comments" --paginate \
+    --jq '[.[] | select(.body | contains("<!-- wgse-flow:check -->"))][0].id' 2>/dev/null) || cid=""
+  if [[ $WF_BLOCKING -eq 0 && $WF_HINTS -eq 0 ]]; then
+    [[ "$cid" =~ ^[0-9]+$ ]] || return 0
+    gh api -X DELETE "repos/{owner}/{repo}/issues/comments/$cid" >/dev/null 2>&1 \
+      || wf_warn "could not remove the check comment on PR #$number"
+    return 0
+  fi
+  local f="$WF_TMPDIR/comment.md"
   {
     printf '<!-- wgse-flow:check -->\n## wgse-flow check\n\n'
     printf 'Pull request #%s (%s pull request).\n\n' "$number" "$([[ ${P_CROSS:-false} == true ]] && echo fork || echo same-repository)"
@@ -260,8 +270,6 @@ wf_check_comment() {
     done
     printf '\nRun `git wgse-flow check pr --number %s` locally to re-check.\n' "$number"
   } > "$f"
-  cid=$(wf_gh_scalar gh api "repos/{owner}/{repo}/issues/$number/comments" --paginate \
-    --jq '[.[] | select(.body | contains("<!-- wgse-flow:check -->"))][0].id' 2>/dev/null) || cid=""
   if [[ "$cid" =~ ^[0-9]+$ ]]; then
     gh api -X PATCH "repos/{owner}/{repo}/issues/comments/$cid" -F "body=@$f" >/dev/null 2>&1 \
       || wf_warn "could not update the check comment on PR #$number"

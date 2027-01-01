@@ -2,8 +2,9 @@
 # fake gh for the wgse-flow test suite. Two halves:
 #   - fixture endpoints (repo view, api ...) replay the JSON that wf_world writes,
 #     with the caller's --jq applied by real jq, exactly like the real gh would;
-#   - a small stateful GitHub (issues.json, prs.json under $FAKE_GH_HOME) for the
-#     lifecycle commands: create, list, view, edit, close, ready, update-branch.
+#   - a small stateful GitHub (issues.json, prs.json, comments.json under
+#     $FAKE_GH_HOME) for the lifecycle commands: create, list, view, edit, close, ready,
+#     update-branch, comment (posted, updated, deleted).
 # Supported invocations: see the case statements below. Anything else fails loudly so
 # that engine calls this suite forgot to stub show up as test failures.
 
@@ -24,6 +25,7 @@ if [[ ${1:-} == --version ]]; then echo "gh version 9.9.9 (fake)"; exit 0; fi
 
 # ---- argument walk -------------------------------------------------------------
 json="" jqf="" state="" head="" base="" title="" bodyfile="" comment="" addasg="" remasg="" addlabel=""
+method="" field=""
 draft=0
 pos=()
 while [[ $# -gt 0 ]]; do
@@ -40,6 +42,8 @@ while [[ $# -gt 0 ]]; do
     --add-assignee) addasg=$2; shift ;;
     --remove-assignee) remasg=$2; shift ;;
     --add-label) addlabel=$2; shift ;;
+    -X) method=$2; shift ;;
+    -F) field=$2; shift ;;
     --draft) draft=1 ;;
     --paginate) ;;
     --*) fail "unsupported flag: $1" ;;
@@ -87,6 +91,19 @@ run_jq() {
 
 require_number() { [[ "$1" =~ ^[0-9]+$ ]] || fail "expected a number, got '$1'"; }
 
+# ---- pull request comments (comments.json: [{id, pr, body}]) ---------------------
+
+comments_file() {
+  [[ -f "$home/comments.json" ]] || printf '[]\n' > "$home/comments.json"
+  printf '%s\n' "$home/comments.json"
+}
+
+add_comment() { # PR BODY
+  local t
+  t=$(with_file "$(comments_file)" '. + [{"id": (2000 + length), "pr": '"$1"', "body": $b}]' arg b "$2")
+  mv "$t" "$home/comments.json"
+}
+
 case "$cmd" in
   auth)
     exit 0 ;;
@@ -116,8 +133,28 @@ case "$cmd" in
           exit 0
         fi
         apply "$home/team.json" ;;
+      'repos/{owner}/{repo}/issues/comments/'*)
+        id=${ep##*/}
+        case "$method" in
+          PATCH)
+            [[ "$field" == body=@* ]] || fail "PATCH on a comment needs -F body=@file"
+            bodyfile=${field#body=@}
+            [[ -f "$bodyfile" ]] || fail "no such body file '$bodyfile'"
+            t=$(with_file "$(comments_file)" 'map(if .id == '"$id"' then .body = $b else . end)' arg b "$(cat "$bodyfile")")
+            mv "$t" "$home/comments.json" ;;
+          DELETE)
+            t=$(with_file "$(comments_file)" 'map(select(.id != '"$id"'))')
+            mv "$t" "$home/comments.json" ;;
+          *) fail "unsupported method '$method' on $ep" ;;
+        esac
+        exit 0 ;;
       'repos/{owner}/{repo}/issues/'*)
-        if [[ "$ep" == *"/comments" ]]; then printf '[]\n'; exit 0; fi
+        if [[ "$ep" == *"/comments" ]]; then
+          n=${ep##*/issues/}; n=${n%%/*}
+          t=$(with_file "$(comments_file)" '[.[] | select(.pr == '"$n"')]')
+          apply "$t"
+          exit 0
+        fi
         fail "no fixture for api endpoint '$ep'" ;;
       'repos/{owner}/{repo}')
         apply "$home/repo-api.json" ;;
@@ -218,7 +255,11 @@ case "$cmd" in
         mv "$t" "$home/prs.json"
         exit 0 ;;
       comment)
-        printf '%s\n' "comment on pr $target: ${comment:-$( [[ -n "$bodyfile" && -f "$bodyfile" ]] && cat "$bodyfile")}" >> "$home/calls.log"
+        require_number "$target"
+        body=""
+        [[ -n "$bodyfile" && -f "$bodyfile" ]] && body=$(cat "$bodyfile")
+        printf '%s\n' "comment on pr $target: ${comment:-$body}" >> "$home/calls.log"
+        add_comment "$target" "${comment:-$body}"
         exit 0 ;;
       update-branch)
         exit 0 ;;
