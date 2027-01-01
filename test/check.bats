@@ -136,3 +136,30 @@ link_closes() { # PR_NUMBER ISSUE_NUMBER: give the PR a body that links its issu
   [ "$status" -eq 1 ]
   grep -q "comment on pr 1" "$FAKE_GH_HOME/calls.log"
 }
+
+@test "check pr outside a repository says what the workflow forgot in CI" {
+  cd "$WF_TEST_TMP"   # the test temp dir is not a git repository
+  run git wgse-flow --yes check pr --number 1
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"not inside a git repository"* ]]
+  [[ "$output" != *"check out the pull request"* ]]
+  GITHUB_ACTIONS=true run git wgse-flow --yes check pr --number 1
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"check out the pull request"* ]]
+}
+
+@test "check pr encodes GitHub Actions annotations" {
+  wf_lifecycle_repo
+  wf_world GOOD
+  wf_fake_issue 12 "Add login"
+  wf_fake_pr 1 "patch%0A" develop OPEN 0 "feat: Add login (#12)"
+  GITHUB_ACTIONS=true run git wgse-flow --yes check pr --number 1
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"::error title=wgse-flow check::branch: 'patch%250A' is not a work branch name"* ]]
+  jq 'map(if .number == 1 then .isCrossRepository = true else . end)' \
+    "$FAKE_GH_HOME/prs.json" > "$FAKE_GH_HOME/prs.tmp" \
+    && mv "$FAKE_GH_HOME/prs.tmp" "$FAKE_GH_HOME/prs.json"
+  GITHUB_ACTIONS=true run git wgse-flow --yes check pr --number 1
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"::warning title=wgse-flow check::branch: branch names are not renamed on forks"* ]]
+}

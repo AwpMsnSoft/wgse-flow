@@ -61,7 +61,9 @@ root; `templates/wgse-flow.conf` is the starting point.
 the target branch, branch name, Issue alignment, title type and (for release/hotfix)
 the author's Releaser membership; fork pull requests only get hints. Under GitHub
 Actions it emits `::error`/`::warning` annotations, and `--comment` keeps one comment on
-the pull request up to date. `templates/workflows/wgse-flow.yml` is the workflow;
+the pull request up to date. `templates/workflows/wgse-flow.yml` is the workflow: it
+checks out the pull request (the engine reads `wgse-flow.conf` from its merge commit),
+checks out the engine at the version pinned in `WGSE_FLOW_REF`, then runs the check;
 `templates/rulesets/` holds importable rulesets.
 
 ## Development

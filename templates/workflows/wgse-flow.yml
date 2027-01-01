@@ -25,8 +25,16 @@ jobs:
       GITHUB_SERVER_URL: ${{ github.server_url }}
       GITHUB_REPOSITORY: ${{ github.repository }}
     steps:
+      # The pull request's merge commit: the engine reads wgse-flow.conf from the tree
+      # the pull request would create. It must come first; the engine alone is not a
+      # repository to check (the engine answers "not inside a git repository").
+      - name: check out the pull request
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
       - name: check out the engine at the pinned version
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: AwpMsnSoft/wgse-flow
           ref: ${{ env.WGSE_FLOW_REF }}

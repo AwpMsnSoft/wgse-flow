@@ -39,6 +39,29 @@ wf_check_add() { # SEVERITY RULE MESSAGE   severity: ok | note | hint | block
   WF_FINDINGS+=("$1"$'\t'"$2"$'\t'"$3")
 }
 
+# wf_annotate LEVEL RULE MESSAGE: one GitHub Actions annotation. % and line breaks are
+# encoded so a pull request title or branch name cannot break the command.
+wf_annotate() {
+  local msg=$3
+  msg=${msg//%/%25}
+  msg=${msg//$'\r'/ }
+  msg=${msg//$'\n'/ }
+  printf '::%s title=wgse-flow check::%s: %s\n' "$1" "$2" "$msg"
+}
+
+# wf_check_root: locate the repository and read its configuration. In CI the workflow
+# must check out the pull request first: the configuration is read from its merge commit.
+wf_check_root() {
+  local rc=0 hint=""
+  wf_find_root || rc=$?
+  if [[ $rc -ne 0 ]]; then
+    [[ "${GITHUB_ACTIONS:-}" == true ]] && hint=" (the workflow must check out the pull request before calling the engine: it reads wgse-flow.conf from the merge commit)"
+    wf_fail "$WF_EXIT_PRECHECK" "not inside a git repository$hint"
+  fi
+  wf_config_load || rc=$?
+  [[ $rc -eq 0 ]] || wf_fail "$WF_EXIT_PRECHECK" "$(wf_config_path) is missing or malformed; run 'git wgse-flow init'"
+}
+
 # wf_check_report: render every finding (plain, GitHub Actions annotations under
 # GITHUB_ACTIONS) and fill the JSON keys. Returns the blocking count.
 wf_check_report() {
@@ -55,8 +78,8 @@ wf_check_report() {
       printf '%-6s %-10s %s\n' "$sev" "$rule" "$msg"
       if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
         case $sev in
-          block) printf '::error title=wgse-flow check::%s: %s\n' "$rule" "$msg" ;;
-          hint)  printf '::warning title=wgse-flow check::%s: %s\n' "$rule" "$msg" ;;
+          block) wf_annotate error "$rule" "$msg" ;;
+          hint)  wf_annotate warning "$rule" "$msg" ;;
         esac
       fi
     fi
@@ -99,10 +122,7 @@ wf_check_pr() {
   [[ -n "$number" ]] || number=${WGSE_FLOW_PR_NUMBER:-}
   [[ "$number" =~ ^[0-9]+$ ]] || wf_fail "$WF_EXIT_USAGE" "usage: git wgse-flow check pr --number <N> [--comment] (CI: set WGSE_FLOW_PR_NUMBER)"
 
-  wf_find_root || wf_fail "$WF_EXIT_PRECHECK" "not inside a git repository"
-  local rc=0
-  wf_config_load || rc=$?
-  [[ $rc -eq 0 ]] || wf_fail "$WF_EXIT_PRECHECK" "$(wf_config_path) is missing or malformed; run 'git wgse-flow init'"
+  wf_check_root
   wf_gh_require
 
   local row body
@@ -263,10 +283,7 @@ wf_check_branch() {
     esac
   done
   [[ -n "$branch" ]] || wf_fail "$WF_EXIT_USAGE" "usage: git wgse-flow check branch <name>"
-  wf_find_root || wf_fail "$WF_EXIT_PRECHECK" "not inside a git repository"
-  local rc=0
-  wf_config_load || rc=$?
-  [[ $rc -eq 0 ]] || wf_fail "$WF_EXIT_PRECHECK" "$(wf_config_path) is missing or malformed"
+  wf_check_root
   if wf_branch_meta "$branch"; then
     wf_check_add ok branch "$branch is a $WM_KIND branch name (issue #${WM_ISSUE:-none})"
     wf_check_report
