@@ -227,3 +227,23 @@ jpr()    { jq -r "$1" "$FAKE_GH_HOME/prs.json"; }
   [ "$(jq -r '.branches[] | select(.branch == "feature/13-second") | .stage' <<<"$output")" = "review" ]
   [ "$(jq -r '.branches[] | select(.branch == "feature/13-second") | .pr' <<<"$output")" = "7" ]
 }
+
+@test "start and abandon need a login; status and list do not" {
+  wf_lifecycle_repo
+  wf_world GOOD
+  wf_fake_issue 12 "Add login"
+  # an installation token (GITHUB_TOKEN in CI) has no user identity
+  FAKE_GH_NO_USER=1 run git wgse-flow --yes feature start 12
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"cannot read the GitHub login"* ]]
+  run git show-ref --verify --quiet refs/heads/feature/12-add-login
+  [ "$status" -ne 0 ]
+  git wgse-flow --yes feature start 12 >/dev/null 2>&1
+  FAKE_GH_NO_USER=1 run git wgse-flow --yes feature abandon --reason "probe"
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"cannot read the GitHub login"* ]]
+  FAKE_GH_NO_USER=1 run --separate-stderr git wgse-flow --yes status --json
+  [ "$status" -eq 0 ]
+  FAKE_GH_NO_USER=1 run --separate-stderr git wgse-flow --yes feature list --json
+  [ "$status" -eq 0 ]
+}

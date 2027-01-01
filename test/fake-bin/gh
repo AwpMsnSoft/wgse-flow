@@ -95,7 +95,13 @@ case "$cmd" in
   api)
     ep=$action; ep=${ep%%\?*}
     case "$ep" in
-      user)                     apply "$home/user.json" ;;
+      user)
+        if [[ -n "${FAKE_GH_NO_USER:-}" ]]; then
+          # what GITHUB_TOKEN in CI answers: an installation token has no login
+          echo '{"message":"Resource not accessible by integration","documentation_url":"https://docs.github.com/rest"}' >&2
+          exit 1
+        fi
+        apply "$home/user.json" ;;
       user/teams*)              apply "$home/user_teams.json" ;;
       orgs/*/teams/*)
         if [[ "$ep" == *"/memberships/"* ]]; then

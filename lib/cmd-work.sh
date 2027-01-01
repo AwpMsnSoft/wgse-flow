@@ -88,6 +88,7 @@ wf_work_start() {
   wf_precheck "working tree clean" wf_assert_clean
   wf_precheck "engine version" wf_assert_engine_version
   wf_gh_require
+  wf_user_require
 
   if [[ -z "$issue" ]]; then
     if [[ $WF_YES -eq 1 || ! -t 0 ]]; then
@@ -306,6 +307,7 @@ wf_work_abandon() {
 
   wf_precheck "working tree clean" wf_assert_clean
   wf_gh_require
+  wf_user_require
   local branch
   branch=$(wf_current_branch) || wf_fail "$WF_EXIT_PRECHECK" "not on a branch (detached HEAD)"
   wf_branch_meta "$branch" || wf_fail "$WF_EXIT_PRECHECK" "$branch is not a work branch"

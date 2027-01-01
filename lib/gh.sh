@@ -16,12 +16,21 @@ wf_gh_scalar() {
   printf '%s\n' "$out"
 }
 
-# wf_gh_require: gh is installed and logged in; fills WF_GH_USER and WF_GH_REPO.
+# wf_gh_require: gh is installed and authenticated, and the repository is resolvable
+# through it. Deliberately does not read the login: in CI, GITHUB_TOKEN is an
+# installation token with no user identity, and `GET /user` answers 403.
 wf_gh_require() {
   wf_test gh --version || wf_fail "$WF_EXIT_PRECHECK" "gh is not installed (https://cli.github.com)"
   wf_test gh auth status || wf_fail "$WF_EXIT_PRECHECK" "gh is not authenticated: run 'gh auth login'"
-  WF_GH_USER=$(wf_gh_scalar gh api user --jq .login) || wf_fail "$WF_EXIT_PRECHECK" "cannot read the GitHub login${WF_LAST_ERR:+: $WF_LAST_ERR}"
   WF_GH_REPO=$(wf_gh_scalar gh repo view --json nameWithOwner --jq .nameWithOwner) || wf_fail "$WF_EXIT_PRECHECK" "cannot resolve the repository through gh${WF_LAST_ERR:+: $WF_LAST_ERR}"
+}
+
+# wf_user_require: who is calling, as GitHub sees them (WF_GH_USER). Only the commands
+# that act as the user need it - claiming an issue (start) and releasing it (abandon).
+# An installation token has no login, so this fails loudly instead of silently acting
+# as github-actions[bot].
+wf_user_require() {
+  WF_GH_USER=$(wf_gh_scalar gh api user --jq .login) || wf_fail "$WF_EXIT_PRECHECK" "cannot read the GitHub login${WF_LAST_ERR:+: $WF_LAST_ERR}"
 }
 
 # ---- issues -------------------------------------------------------------------

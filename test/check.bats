@@ -163,3 +163,14 @@ link_closes() { # PR_NUMBER ISSUE_NUMBER: give the PR a body that links its issu
   [ "$status" -eq 0 ]
   [[ "$output" == *"::warning title=wgse-flow check::branch: branch names are not renamed on forks"* ]]
 }
+
+@test "check pr runs under a CI token, which has no user identity" {
+  wf_lifecycle_repo
+  wf_world GOOD
+  wf_fake_issue 12 "Add login"
+  wf_fake_pr 1 "feature/12-add-login" develop OPEN 0 "feat: Add login (#12)"
+  link_closes 1 12
+  FAKE_GH_NO_USER=1 GITHUB_ACTIONS=true run --separate-stderr git wgse-flow --yes check pr --number 1 --json
+  [ "$status" -eq 0 ]
+  [ "$(jq -r .blocking <<<"$output")" = "0" ]
+}
