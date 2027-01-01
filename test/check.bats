@@ -139,7 +139,8 @@ link_closes() { # PR_NUMBER ISSUE_NUMBER: give the PR a body that links its issu
 
 @test "check pr outside a repository says what the workflow forgot in CI" {
   cd "$WF_TEST_TMP"   # the test temp dir is not a git repository
-  run git wgse-flow --yes check pr --number 1
+  # GITHUB_ACTIONS is pinned both ways: under Actions the suite inherits it as true
+  run env -u GITHUB_ACTIONS git wgse-flow --yes check pr --number 1
   [ "$status" -eq 3 ]
   [[ "$output" == *"not inside a git repository"* ]]
   [[ "$output" != *"check out the pull request"* ]]
