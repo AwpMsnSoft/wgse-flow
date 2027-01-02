@@ -101,3 +101,32 @@ back-merge PR（master → develop）无法以 merge commit 合入只许 squash 
 ## 未验证项
 
 - 安装令牌查询 Releaser 成员资格（`GET /orgs/{org}/teams/{slug}/memberships/{user}`）得到什么。引擎对 403 降级为提示，但若 GitHub 答的是 404，就会被误读成「不是 Releaser」而阻断发布 PR。这要等阶段 4 在真实的 Release PR 上验证。
+
+# 阶段 4 真机验证：Release 与 Hotfix 的两段式收尾
+
+进行中：本节随验证推进追加，目前只有动手之前的只读试跑。
+
+## 动手之前的只读试跑（2027-01-02）
+
+装上引擎 0.5.0 后，在试验田里先用 `--dry-run` 试跑新命令（预检与计划，不改任何东西）：
+
+| 试跑 | 结果 | 说明 |
+|---|---|---|
+| `doctor` | 0 错误，1 警告（`files.skill`，阶段 5 才有） | git ≥ 2.38 的检查通过 |
+| `release start minor <名> --dry-run` | ❌ exit 4：`only Releasers (members of AwpMsnSoft/Releaser) can run 'release start'` | 见发现 1 |
+| `release finish --dry-run`、`hotfix finish --dry-run` | ❌ 同样 exit 4 | 同一个原因，没走到后面的逻辑 |
+
+**发现 1：团队的 slug 是小写的，配置里写的却是显示名。** 试验田的 `wgse-flow.conf` 写着 `releaser.team = AwpMsnSoft/Releaser`（团队显示名），GitHub 上真实的 slug 是 `releaser`。`doctor` 一直报 ok，因为它用 `GET /orgs/{org}/teams/{slug}` 解析团队，这个端点不区分大小写（传显示名也返回 `slug: releaser, name: Releaser`）；`wf_is_releaser` 却把 `user/teams[].slug` 与配置做精确比较，结果四个 Release / Hotfix 命令在真实 GitHub 上全部以 exit 4 拒绝。测试替身里的 slug 与配置一字不差，所以 100 项测试全绿也没暴露。修复：两侧各转小写再比较（jq 的 `ascii_downcase`，gh 内置的 gojq 支持，已对真实 API 验证），并补一条用显示名配置的回归测试。
+
+同一轮里 CI 还红过一次（提交 `94845c2`，ubuntu 与 macOS 失败、Windows 通过）：一个测试在站在 work clone 里的时候又调了一次建仓夹具，夹具开头的 `rm -rf` 把 shell 当前所在的目录删了。Windows 对被删的当前目录宽容，Linux 与 macOS 的 `getcwd()` 直接失败。夹具现在先离开要删的目录。
+
+## 教训
+
+- **写完就去真机上只读地跑一遍。** `--dry-run` 走完所有预检、不动任何东西，却在第一次运行时就暴露了一个会让整个阶段寸步难行的缺陷。
+- **替身要照真实数据的形状造，大小写也算。** 团队名可以带大写，slug 永远是小写：真实 slug 与配置不同名是常态，不是个例。
+- **夹具不要删 shell 正站在里面的目录。** 这台 Windows 开发机发现不了，本机也没有 WSL 或容器可用，只有 CI 能判。
+
+## 未验证项
+
+- 发布与热修复的完整流程（各需要两次人工合并）。
+- Release PR 上 `check` 的表现，包括安装令牌查询作者 Releaser 成员资格（`GET /orgs/{org}/teams/{slug}/memberships/{user}`）的返回。

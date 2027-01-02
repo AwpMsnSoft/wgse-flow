@@ -126,13 +126,19 @@ wf_pr_create() {
 
 # ---- permissions ---------------------------------------------------------------
 
-# wf_is_releaser: succeed when the logged-in user belongs to the configured team.
+# wf_is_releaser: succeed when the logged-in user belongs to the configured team. A
+# GitHub team's slug is lowercase while the configuration may carry the team's display
+# name ("AwpMsnSoft/Releaser" for the slug "releaser"), so both sides are compared
+# without regard to case, as the API's own team lookup does.
 wf_is_releaser() {
-  local team org slug n
+  local team org slug org_lc slug_lc n
   team=$(wf_cfg releaser.team)
   [[ "$team" == */* ]] || return 1
   org=${team%%/*}; slug=${team#*/}
   [[ "$org" =~ ^[A-Za-z0-9._-]+$ && "$slug" =~ ^[A-Za-z0-9._-]+$ ]] || return 1
-  n=$(wf_gh_scalar gh api "user/teams?per_page=100" --jq "[.[] | select(.slug==\"$slug\" and .organization.login==\"$org\")] | length") || return 1
+  org_lc=$(printf '%s' "$org" | tr 'A-Z' 'a-z')
+  slug_lc=$(printf '%s' "$slug" | tr 'A-Z' 'a-z')
+  n=$(wf_gh_scalar gh api "user/teams?per_page=100" \
+    --jq "[.[] | select((.slug | ascii_downcase)==\"$slug_lc\" and (.organization.login | ascii_downcase)==\"$org_lc\")] | length") || return 1
   [[ "$n" =~ ^[0-9]+$ ]] && [ "$n" -ge 1 ]
 }

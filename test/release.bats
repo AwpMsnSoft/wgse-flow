@@ -276,6 +276,21 @@ rl_release_11() {
   [ "$(git log --format=%s -1)" = "fix: the crash" ]   # nothing was merged in: master did not move
 }
 
+@test "Releaser membership ignores the case of the team name (the slug is lowercase on GitHub)" {
+  wf_lifecycle_repo
+  # the pilot configures the team by its display name, "AwpMsnSoft/Releaser"; the slug is "releaser"
+  sed -i 's#^releaser.team = .*#releaser.team = acme/Releasers#' wgse-flow.conf
+  git commit -qm "chore: name the Releaser team by its display name" wgse-flow.conf
+  git push -q origin develop
+  wf_world GOOD
+  run git wgse-flow --yes release start 1.0.0 Sora
+  [ "$status" -eq 0 ]
+  [ "$(git symbolic-ref --short HEAD)" = "release/1.0.0_Sora" ]
+  wf_world NOT_RELEASER
+  run git wgse-flow --yes release abandon --reason "case check done"
+  [ "$status" -eq 4 ]   # lowering the case must not let a non-member through
+}
+
 @test "strict AI may list releases but not start one" {
   wf_release_world
   run git wgse-flow --agent release list
