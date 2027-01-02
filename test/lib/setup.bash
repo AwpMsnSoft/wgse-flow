@@ -153,11 +153,12 @@ wf_fake_pr() { # NUMBER HEAD BASE [STATE] [DRAFT] [TITLE] [AUTHOR]
 
 # wf_lifecycle_repo: a work clone whose origin is a local bare repository carrying
 # master and develop, plus a wgse-flow.conf and a fresh fake-gh state. Leaves the
-# caller inside the clone on master.
+# caller inside the clone on develop.
 wf_lifecycle_repo() {
   wf_fake_reset
   local base="$WF_TEST_TMP/origin.git" seed="$WF_TEST_TMP/seed" clone="$WF_TEST_TMP/work"
-  rm -rf "$base" "$seed" "$clone"   # the helper must be re-runnable inside one test
+  cd "$WF_TEST_TMP" || return 1   # a deleted current directory breaks getcwd() on Linux and macOS
+  rm -rf "$base" "$seed" "$clone" "$WF_TEST_TMP/github"   # re-runnable inside one test
   git init -q --bare "$base"
   git init -q -b master "$seed"
   git -C "$seed" config user.email "test@example.com"
