@@ -1,6 +1,6 @@
 # wgse-flow 架构设计
 
-状态：已评审通过（2026-12-31）。评审时对 PR 标题的类型做了一处修订，见 2.3；评审记录见第 12 节。术语以仓库根目录的 `GLOSSARY.md` 为准；难以回头的决策及其取舍记录在 `docs/adr/`，本文引用它们，不再重述理由。
+术语以仓库根目录的 `GLOSSARY.md` 为准；难以回头的决策及其取舍记录在 `docs/adr/`，本文引用它们，不再重述理由。
 
 ## 1. 目标与范围
 
@@ -93,7 +93,7 @@ Contributor 是提交改动的任何人。其中对仓库有写权限的叫 Memb
 
 引擎不替人改仓库设置。下面这份清单由管理员在 GitHub 上手工完成，`doctor` 负责核对并指出差异：把默认分支设为 `develop`；建立 Releaser 的 GitHub team 并给它仓库写权限；在 `.github/` 下放置 PR 与 Issue 模板；按下面的表格配置仓库设置与规则集。
 
-仓库设置里把 merge commit、squash、rebase 三种合并方式全部开启。这是规则集的一个已知坑：规则集只能在仓库已开启的方式里做限制，在仓库层面关掉某种方式，规则集的限制反而会失效——所以不在仓库层面关闭 rebase，限制交给规则集（这是第二轮 Q3 的裁定）。
+仓库设置里把 merge commit、squash、rebase 三种合并方式全部开启。这是规则集的一个已知坑：规则集只能在仓库已开启的方式里做限制，在仓库层面关掉某种方式，规则集的限制反而会失效——所以不在仓库层面关闭 rebase，限制交给规则集。
 
 | 规则集 | 目标 | 规则 | bypass |
 |---|---|---|---|
@@ -103,9 +103,9 @@ Contributor 是提交改动的任何人。其中对仓库有写权限的叫 Memb
 | `master-releasers-only` | master | Restrict updates | Releaser team，仅限 PR |
 | `version-tags` | 名为 `v*` 的 Tag | Restrict creations、Restrict updates、Restrict deletions | Releaser team，Always |
 
-规则为什么这样拆：bypass 按规则集整体生效，想让 Releaser 越过某条规则，那条规则就得单独成集。「仅限 PR」是 bypass 的一种模式，处于其中的成员仍必须通过 PR 改动分支，只是可以越过该规则集里的规则——develop-approvals 需要它，Releaser 合并 back-merge 时不必再等一个批准（已验证）。
+规则为什么这样拆：bypass 按规则集整体生效，想让 Releaser 越过某条规则，那条规则就得单独成集。「仅限 PR」是 bypass 的一种模式，处于其中的成员仍必须通过 PR 改动分支，只是可以越过该规则集里的规则——develop-approvals 需要它，Releaser 合并 back-merge 时不必再等一个批准。
 
-一个来自真机冒烟的重要事实（ADR 0005 修订）：**bypass 豁免不了「合并方式」规则**。网页的 bypass 按钮固定为规则允许的方法，API 同样拒绝其它方法。所以 develop 不设「仅 squash」：squash 用于工作分支是约定，由 `doctor` 与 `release finish` 的祖先校验兜底；back-merge 由人在网页合并框里选 **Create a merge commit**。master 的「仅 merge commit」没有 bypass，对 Releaser 也生效（均已验证）。
+一个实测得到的事实（ADR 0005）：**bypass 豁免不了「合并方式」规则**。网页的 bypass 按钮固定为规则允许的方法，API 同样拒绝其它方法。所以 develop 不设「仅 squash」：squash 用于工作分支是约定，由 `doctor` 与 `release finish` 的祖先校验兜底；back-merge 由人在网页合并框里选 **Create a merge commit**。master 的「仅 merge commit」没有 bypass，对 Releaser 也生效。
 
 `master-releasers-only` 与 `version-tags` 是两层权限的来源：不在那个 team 里的 Member 即使有写权限，也动不了 master、建不了版本 Tag。规则集模板放在引擎仓库的 `templates/rulesets/` 下，采用方直接导入，team 的数字 id 需替换（`init` 会自动替换，并把替换好的文件写进项目的 `.github/wgse-flow/rulesets/`）。规则集只对组织名下的仓库可用：公共仓库在 GitHub Free 的组织下就有，私有仓库需要 Team 或 Enterprise 计划。
 
@@ -211,7 +211,7 @@ Issue 编号缺省时，交互式列出未认领的开放 Issue 供选择；非�
 
 第二段的前置：back-merge 的 PR 已合并。步骤：验证 develop 现在包含 Tag 所指的提交作为祖先，squash 的 back-merge 过不了这一关；删除 Release（或 Hotfix）分支的本地与远端；Hotfix 确保 Issue 已关闭。完成。
 
-实现备注（阶段 4）：两段都可以重跑——已有的 Tag、草稿 Release、back-merge PR 会被认出，不重复创建。第一段结束时引擎切回 Release（或 Hotfix）分支，而不是停在 master 上；`finish` 不带分支名时，除当前分支外还会到 GitHub 上找「已合并但尚未收尾」的同类工作（Version 还没进入 develop，或已进入但分支仍在远端），恰好一个就接着做，多于一个则要求给出分支名。back-merge 的 PR 已合并而 develop 仍不含 Tag，说明它被 squash 了：拒绝，并给出恢复指引（重新开出 PR，用 merge commit 合入）。Hotfix 第一次运行就把 Tag 打在合并提交上，重跑读到它，Version 不会重复递增。
+两段都可以重跑：已有的 Tag、草稿 Release、back-merge PR 会被认出，不重复创建。第一段结束时引擎切回 Release（或 Hotfix）分支，而不是停在 master 上；`finish` 不带分支名时，除当前分支外还会到 GitHub 上找「已合并但尚未收尾」的同类工作（Version 还没进入 develop，或已进入但分支仍在远端），恰好一个就接着做，多于一个则要求给出分支名。back-merge 的 PR 已合并而 develop 仍不含 Tag，说明它被 squash 了：拒绝，并给出恢复指引（重新开出 PR，用 merge commit 合入）。Hotfix 第一次运行就把 Tag 打在合并提交上，重跑读到它，Version 不会重复递增。
 
 ### 5.7 `abandon`、`track`、`list`、`status`、`sync`
 
@@ -227,11 +227,11 @@ Issue 编号缺省时，交互式列出未认领的开放 Issue 供选择；非�
 
 ### 5.8 `init` 与 `doctor`
 
-`init` 生成并刷新三类产物：仓库根目录的 `wgse-flow.conf`，已有配置只补缺省键；`.github/workflows/wgse-flow.yml`；`.agents/skills/wgse-flow/SKILL.md` 与 `.claude/skills/wgse-flow/SKILL.md`，内容相同，Windows 上用复制不用软链。它还在 AGENTS.md 里维护一行指引。`init` 不创建分支，不改仓库设置，结束时打印 3.3 的手工清单。
+`init` 生成并刷新四类产物：仓库根目录的 `wgse-flow.conf`，已有配置只补缺省键；`.github/workflows/wgse-flow.yml`；`.agents/skills/wgse-flow/SKILL.md` 与 `.claude/skills/wgse-flow/SKILL.md`，内容相同，Windows 上用复制不用软链；可直接导入的规则集，写进项目的 `.github/wgse-flow/rulesets/`，其中的 Releaser team 数字 id 与配置里的分支名由引擎替换。它还在 AGENTS.md 里维护一行指引。`init` 不创建分支，不改仓库设置，结束时打印 3.3 的手工清单。
 
-实现备注（阶段 5）：`init [--team <org>/<team-slug>]` 生成的产物比设计多一类——可直接导入的规则集，写进项目的 `.github/wgse-flow/rulesets/`，其中的 Releaser team 数字 id 与配置里的分支名由引擎替换。team 取自 `--team`（只给 slug 时补上仓库所属的组织）或配置里已有的 `releaser.team`，两者都没有就是用法错误。GitHub 读得到这个 team 时（`GET /orgs/{org}/teams/{slug}`，大小写不敏感），带 `--team` 的调用把配置里的写法改成 GitHub 自己的 slug；读不到时规则集先不生成，其余产物照写，清单里留一条「建好 team 后重跑 init」。两条护栏：凡是要被覆盖的文件，必须已提交且没有未提交改动，未跟踪或带脏改动的文件一律以 exit 3 拒绝——init 丢不掉任何东西；生成物里带着引擎版本标记，比本引擎新的标记或更新的 `WGSE_FLOW_REF` 一律以 exit 3 拒绝——产物只向前走。`WGSE_FLOW_REF` 固定为执行 `init` 的引擎版本。末尾的清单不是一段固定文本：它复用 `doctor` 的 GitHub 侧探测，逐项标出已完成与待办，`--json` 下待办项进 `todo` 数组。`doctor` 对生成物做内容比对——与本引擎渲染出的结果逐字节比较（忽略 CR），缺失、过旧、被手改各自给出指向 `init` 的警告；另新增 `config.team.access`，核对 Releaser team 是否真的有写权限。
+形式是 `init [--team <org>/<team-slug>]`。team 取自 `--team`（只给 slug 时补上仓库所属的组织）或配置里已有的 `releaser.team`，两者都没有就是用法错误。GitHub 读得到这个 team 时（`GET /orgs/{org}/teams/{slug}`，大小写不敏感），带 `--team` 的调用把配置里的写法改成 GitHub 自己的 slug；读不到时规则集先不生成，其余产物照写，清单里留一条「建好 team 后重跑 init」。两条护栏：凡是要被覆盖的文件，必须已提交且没有未提交改动，未跟踪或带脏改动的文件一律以 exit 3 拒绝——init 丢不掉任何东西；生成物里带着引擎版本标记，比本引擎新的标记或更新的 `WGSE_FLOW_REF` 一律以 exit 3 拒绝——产物只向前走。`WGSE_FLOW_REF` 固定为执行 `init` 的引擎版本。末尾的清单不是一段固定文本：它复用 `doctor` 的 GitHub 侧探测，逐项标出已完成与待办，`--json` 下待办项进 `todo` 数组。`doctor` 对生成物做内容比对——与本引擎渲染出的结果逐字节比较（忽略 CR），缺失、过旧、被手改各自给出指向 `init` 的警告；另有 `config.team.access`，核对 Releaser team 是否真的有写权限。
 
-`doctor` 核对并报告：bash、git、gh 的版本与登录状态；`origin` 指向的仓库，默认分支是否为 develop；配置文件与 `engine.min_version`；`.github/` 下的 PR 与 Issue 模板是否存在；3.3 的规则集是否齐备、bypass 的 team 是否一致；标签是否存在；生成物是否落后于当前引擎版本；本机残留的 v1 遗产（`.git/config` 里的 `amc-gitflow-rs.*` 键），交互模式下经确认后清除，`--yes` 与 `--agent` 下只报告不清理。
+`doctor` 核对并报告：bash、git、gh 的版本与登录状态；`origin` 指向的仓库，默认分支是否为 develop；配置文件与 `engine.min_version`；`.github/` 下的 PR 与 Issue 模板是否存在；3.3 的规则集是否齐备、bypass 的 team 是否一致；标签是否存在；生成物是否与当前引擎一致；本机残留的 v1 遗产（`.git/config` 里的 `amc-gitflow-rs.*` 键），交互模式下经确认后清除，`--yes` 与 `--agent` 下只报告不清理。
 
 ### 5.9 `check`
 
@@ -289,54 +289,22 @@ skill 是 `init` 生成进项目仓库的 SKILL.md，跨 Claude Code、Codex、C
 
 ## 8. 安装、升级与迁移
 
-安装：克隆工具仓库后运行 `install.sh`，默认装进用户目录 `~/.wgse-flow`，该目录需要在 PATH 上，安装脚本在它不在时打印各平台要加的那一行。这是探针 `probe-windows.ps1` 的结论：PATH 目录里的无扩展名 shebang 脚本在 PowerShell 下能被 `git wgse-flow` 直接调用，而 `$(git --exec-path)` 在 Windows 上默认不可写。`install.sh --system` 另往 exec-path 写一个转发器，通常需要管理员权限。skill 里写明缺失时的一条安装命令。
+安装：克隆工具仓库后运行 `install.sh`，默认装进用户目录 `~/.wgse-flow`，该目录需要在 PATH 上，安装脚本在它不在时打印各平台要加的那一行。PATH 目录里的无扩展名 shebang 脚本在 PowerShell 下能被 `git wgse-flow` 直接调用，而 `$(git --exec-path)` 在 Windows 上默认不可写。`install.sh --system` 另往 exec-path 写一个转发器，通常需要管理员权限。skill 里写明缺失时的一条安装命令。
 
 升级：重跑安装脚本。每条命令开始时核对 `engine.min_version`；`doctor` 指出过期的生成物，重跑 `init` 刷新。
 
 从 v1 迁移：v1 把配置与私有状态存在本机 `.git/config` 的 `amc-gitflow-rs.*` 键下。`doctor` 发现它们时列出来，经确认后清除，只动本机。旧命名（没有 Issue 编号的 `feature/<名字>`）的存量分支引擎不接管，照旧用普通 git 收尾。
 
-CI：`check` 工作流固定在执行 `init` 的那个引擎版本上运行，权限只开「读内容」与「写 pull request」。这里偏离了本节原先的写法（「按 `engine.min_version` 固定」）：`engine.min_version` 是成员本机引擎的下限，不是「这个版本适合在 CI 里跑」的判断——试验田就是反例，它的 `min_version` 写着 0.1.0，按它固定会让 `check` 跑在还没有这条命令的引擎上，必需检查永远不出现；0.5.0 虽有这个命令，却带着把真正的 Releaser 挡在发布 PR 之外的缺陷。执行 `init` 的引擎必然不低于 `min_version`，也必然带着当时的修复，所以用它。
+CI：`check` 工作流固定在执行 `init` 的那个引擎版本上运行，权限只开「读内容」与「写 pull request」。不按 `engine.min_version` 固定：`min_version` 是成员本机引擎的下限，不是「这个版本适合在 CI 里跑」的判断——按它固定，可能让 `check` 跑在还没有这条命令、或带着已知缺陷的引擎上。执行 `init` 的引擎必然不低于 `min_version`，也带着当时的修复，所以用它。
 
 ## 9. 测试计划
 
-纯函数用 bats-core 测：版本计算、Release Name 校验、slug 推导、标题正则、变更日志的取值范围。每条命令用「临时仓库 + 本地裸远端 + 可编排响应的 gh 替身」做集成测试，覆盖预检拒绝、每个阶段、以及中断后重跑。第一轮实测过的合并情形，加上一直没能补跑的三组（back-merge 被 squash、仅稳定期有改动、仅 develop 有前进），全部固化成回归测试。真实 GitHub 上留一份冒烟清单：规则集的合并方式限制与 bypass 的配合、各条 gh 命令的实际行为。引擎自己的 CI 在 ubuntu、macOS（系统自带 bash）与 windows（Git Bash）上跑同一套测试。
+纯函数用 bats-core 测：版本计算、Release Name 校验、slug 推导、标题正则、变更日志的取值范围。每条命令用「临时仓库 + 本地裸远端 + 可编排响应的 gh 替身」做集成测试，覆盖预检拒绝、每个生命周期阶段、以及中断后重跑。合并机制的边界情形（back-merge 被 squash、仅稳定期有改动、仅 develop 有前进）固化成回归测试。引擎自己的 CI 在 ubuntu、macOS（系统自带 bash）与 windows（Git Bash）上跑同一套测试。
 
-## 10. 风险与待核实
+## 10. 已知限制
 
-| 风险 | 影响 | 处理 |
+| 限制 | 说明 |
 |---|---|---|
-| Windows 上 git.exe 能否执行带 shebang 的 `git-` 脚本 | PowerShell 里 `git wgse-flow` 调不起来 | 实现的第一步就在你的机器上验证；不行则补一个三行的转发器 |
-| `$(git --exec-path)` 在 Windows 通常要管理员权限才能写 | 安装失败 | 默认退到用户目录的 PATH 位置，同上验证 |
-| 规则集 bypass 与合并方式限制的配合 | back-merge 无法以 merge commit 合入 | **冒烟已证实此风险成真**：bypass 豁免不了合并方式规则。处置：develop 允许 squash 与 merge（禁 rebase），squash 靠约定加 `finish` 的祖先校验兜底（ADR 0005 修订） |
-| gh 版本差异 | 个别选项不可用 | `doctor` 报告版本；实现只用长期稳定的选项 |
-| 合并机制的补测未做 | ADR 0001 只声称已实测的部分 | 沙盒恢复后先跑，再固化成测试 |
-| MSYS 路径转换 | 以斜杠开头的参数被改写 | 探针显示 PowerShell 到 git 到 bash 这一层不改写；引擎内部仍遵守「没有以斜杠开头的参数」，路径参数一律用相对路径，测试覆盖 |
-
-## 11. 实施路线
-
-| 阶段 | 产出 | 完成标志 |
-|---|---|---|
-| 1 | 骨架：入口、core、配置、预检与步骤骨架、`doctor` | 在你的机器上从 PowerShell 调通；bats 就位 |
-| 2 | Feature 与 Bugfix 全套 | 集成测试全绿 |
-| 3 | `check` 与工作流模板 | 在真实仓库上对内部与外部 PR 各验证一次 |
-| 4 | Release 与 Hotfix：两段式收尾、变更日志 | 完整走通一次发布与一次热修复 |
-| 5 | skill 与 `init` | 生成物与引擎版本一致；用一个 AI agent 走一遍严格模式 |
-| 6 | 文档与迁移 | `doctor` 对 v1 残留的清理可用 |
-
-每个阶段结束都交你评审，再进入下一阶段。
-
-阶段 1 于 2026-12-31 完成：入口、core、pure、doctor、install.sh 与测试套件，完成标志（PowerShell 调通、测试就位）当日验证；测试套件随后在 GitHub CI 的三个平台全绿，其中 macOS 在自带 bash 3.2.57 上运行。阶段 2 前的 P2 真机冒烟同日完成，报告见 `docs/smoke.md`；它证伪了 bypass 对合并方式的效力，ADR 0005 据此修订，doctor 的规则集检查与 `templates/rulesets/` 导入模板随之更新。
-
-阶段 2 于 2027-01-01 完成（引擎 0.3.0）：Feature 与 Bugfix 的 `start` / `publish` / `finish` / `abandon` / `track` / `list`、`status` 与 `sync`，集成测试全绿，并在试验田上对着真实的 Issue 与 PR 走通了开始、发布、同步、放弃与「等待合并」。
-
-阶段 3 于同日完成（引擎 0.4.4，82 项测试）：`check` 与工作流模板。完成标志满足——内部 PR 的通过与阻断两条路径、外部（fork）PR 的提示路径，都在真实仓库上各验证了一次。过程中修正了三处只有真机才暴露的问题（工作流必须先检出 PR、安装令牌没有用户身份、通过的检查要撤掉旧评论），外加一处复查发现的分页缺陷；另有一次因测试依赖 `GITHUB_ACTIONS` 造成的 CI 连红。结果、教训与未验证项见 `docs/smoke.md`。
-
-阶段 4 于 2027-01-02 实现（引擎 0.5.0，100 项测试）：Release 与 Hotfix 的全套命令与两段式收尾（新增 `lib/release.sh`）。集成测试对着本地裸仓库与可编排的 gh 替身，覆盖了开始、发布、第一段（打 Tag、变更日志、草稿 Release、back-merge PR、退出码 5）、第二段（校验与清理）、完整的热修复，以及必须拒绝的路径：非 merge commit 落地、被 squash 的 back-merge、冲突的 back-merge、patch 位升级、复用 Release Name、同时进行两个 Release。
-
-这些测试在任何真机运行之前就抓出六处引擎缺陷：release 的 PR 开进了 develop；back-merge PR 的查找因 `sort` 的引号写错而永远落空，每次重跑都再开一个 PR；第二段不带分支名时找不到待收尾的工作；第一段结束时把人留在 master 上，而重跑正是在那里发生；重跑时把自己刚推的 Tag 当成「上一次 back-merge 缺失」；变更日志只取非合并提交，在 PR 以 merge commit 落地的仓库里（试验田正是如此）会得到一份空日志。每条回归测试都用变异验证过：还原缺陷，确认测试变红。装上新引擎后的第一次只读试跑（`--dry-run`）又抓出第七处：团队 slug 在 GitHub 上是小写，而配置里写的是显示名，Releaser 成员校验因此把真正的 Releaser 也拒之门外——替身里的 slug 与配置一字不差，测试发现不了。真机验证随即发现第八处：CI 的安装令牌读不了组织的团队（GitHub 答 404，与「不是成员」无法区分），`check` 把真正的 Releaser 挡在了发布 PR 之外，现先读团队、读不到就降级为提示（0.5.1）——真正的门禁本来就在 master 的规则集上。经过与教训见 `docs/smoke.md`；引擎的三平台 CI 自 `ddbd5f0`（0.5.0）起全绿。完成标志——在真实仓库上完整走通一次发布与一次热修复——已于同日在试验田上满足：发布 v1.1.0 Yae 与热修复 v1.1.1 Yae 各完整走通一次，四次人工合并全部以 Create a merge commit 落地，报告见 `docs/smoke.md`。
-
-阶段 5 于 2027-01-02 实现（引擎 0.6.0）：`init`（`lib/cmd-init.sh`）与 AI Committer skill（`templates/skills/wgse-flow/SKILL.md`，147 行，英文，章节按 §7 的大纲）。实现时的两处取舍记在 5.8 的实现备注与 §8：工作流的 pin 改为「执行 `init` 的引擎版本」，末尾的清单改为复用 `doctor` 探测出的逐项状态。集成测试覆盖生成、幂等、配置补键、拒绝路径（未跟踪的差异文件、更新引擎生成的产物、读不到 team）以及 `doctor` 对生成物的比对。
-
-## 12. 评审记录
-
-2026-12-31 评审通过。五处由设计者拍板的事项里，四处照准：引擎只服务 Member、不处理 fork（4.3，ADR 0011）；命令行、文档与 skill 用英文；保持 bash 3.2 兼容；标签及其默认值。第五处做了修订：PR 标题的类型不另立规则，直接采用约定俗成的标准前缀，并逐一分配给各个分支种（2.3，ADR 0012）。
+| gh 版本差异 | 个别选项在旧版 gh 上不可用；`doctor` 报告版本，引擎只用长期稳定的选项 |
+| MSYS 路径转换 | 以斜杠开头的参数会被改写，引擎的路径参数一律用相对路径 |
+| 规则集的 bypass | 豁免不了「合并方式」规则（见 3.3），所以 develop 不设「仅 squash」 |

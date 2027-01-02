@@ -1,6 +1,6 @@
 load 'lib/setup'
 
-# The workflow template is what `init` installs and what the pilot runs verbatim, but
+# The workflow template is what `init` installs and what a project runs verbatim, but
 # it cannot be executed in the suite. Its contract with the engine is asserted
 # textually: the required check's context name, the PR number variable the engine
 # reads, and the two checkouts in the right order (the pull request before the engine).

@@ -11,7 +11,7 @@ gh api --method POST repos/<owner>/<repo>/rulesets --input .github/wgse-flow/rul
 
 in this order. The `check` workflow must exist and pass **before** step 1 is imported:
 a required status check that never appears deadlocks every pull request, and the fix
-cannot land either (the smoke test hit exactly this on 2026-12-31).
+cannot land either.
 
 1. `develop-core.json` — pull requests required, the `wgse-flow/check` check required,
    force pushes and deletions blocked, merge methods limited to **squash and merge**

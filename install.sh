@@ -6,7 +6,7 @@
 #   ./install.sh --system   additionally write a launcher into $(git --exec-path);
 #                           usually needs administrator rights on Windows
 #
-# The verified install layout on Windows (see probe-windows.ps1) is: the directory that
+# The verified install layout on Windows is: the directory that
 # contains `git-wgse-flow` sits on PATH; git.exe then runs it as `git wgse-flow`.
 
 set -euo pipefail

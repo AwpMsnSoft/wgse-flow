@@ -4,12 +4,9 @@ A GitFlow-style branch workflow that lands everything on GitHub through pull req
 `wgse-flow` is a single bash script installed as a git subcommand: humans run
 `git wgse-flow`, and AI committers run the same commands with `--agent`.
 
-**Status: stages 1–4 of the roadmap complete and verified on a real repository; stage 5
-(`init` and the AI committer skill) is implemented** (see `docs/architecture.md`, Chinese;
-the real-GitHub reports are in `docs/smoke.md`). Working
-today: `init`, `doctor`, the Feature, Bugfix, Hotfix and Release
-lifecycle (`start`, `publish`, `finish`, `abandon`, `track`, `list`), `status`, `sync`,
-`check` and `--version` / `-h`.
+It covers the whole lifecycle: `init`, `doctor`, Feature, Bugfix, Hotfix and Release
+(`start`, `publish`, `finish`, `abandon`, `track`, `list`), `status`, `sync` and
+`check`.
 
 Note: git intercepts `git wgse-flow --help` and looks for a manual page, so use `-h`
 or the `help` command instead.
@@ -17,21 +14,21 @@ or the `help` command instead.
 ## Install
 
 ```bash
-git clone <this repo>
-cd <repo>
+git clone https://github.com/AwpMsnSoft/wgse-flow
+cd wgse-flow
 ./install.sh
 ```
 
 `install.sh` copies the tool to `~/.wgse-flow` and verifies `git wgse-flow --version`
 runs. If that directory is not on your PATH yet, the installer prints the exact line to
 add. `./install.sh --system` additionally writes a launcher into `$(git --exec-path)`
-(mostly needs admin rights on Windows).
+(mostly needs admin rights on Windows). Run `install.sh` again to upgrade.
 
 Requirements at runtime: bash 3.2+, git 2.38 or newer (the back-merge dry run of
 `release finish` and `hotfix finish` needs `git merge-tree --write-tree`), and the
-GitHub CLI (`gh`) 2.53 or newer — no
-jq. Pushing commits that add or change `.github/workflows/*` also requires a gh token
-with the `workflow` scope (`gh auth refresh -h github.com -s workflow`).
+GitHub CLI (`gh`) 2.53 or newer — no jq. Pushing commits that add or change
+`.github/workflows/*` also requires a gh token with the `workflow` scope
+(`gh auth refresh -h github.com -s workflow`).
 
 ## Usage
 
@@ -94,13 +91,12 @@ root; `templates/wgse-flow.conf` is the starting point.
 the target branch, branch name, Issue alignment, title type and (for release/hotfix)
 the author's Releaser membership; fork pull requests only get hints, and their
 read-only workflow token cannot post comments, so the hints travel as annotations.
-Under GitHub
-Actions it emits `::error`/`::warning` annotations, and `--comment` keeps one comment on
-the pull request in step with the findings - and removes it once a run finds none.
-`templates/workflows/wgse-flow.yml` is the workflow. It checks out the pull request (the
-engine reads `wgse-flow.conf` from its merge commit), then the engine at the version
-pinned in `WGSE_FLOW_REF`, and runs the check; `templates/rulesets/` holds importable
-rulesets.
+Under GitHub Actions it emits `::error`/`::warning` annotations, and `--comment` keeps
+one comment on the pull request in step with the findings - and removes it once a run
+finds none. `templates/workflows/wgse-flow.yml` is the workflow. It checks out the
+pull request (the engine reads `wgse-flow.conf` from its merge commit), then the engine
+at the version pinned in `WGSE_FLOW_REF`, and runs the check; `templates/rulesets/`
+holds importable rulesets.
 
 ## Development
 
@@ -111,9 +107,19 @@ rulesets.
 The suite covers the pure functions (versions, slugs, titles), the CLI contract
 (exit codes, `--json`, the AI strict-mode boundary), `doctor` against a scripted fake
 `gh`, `init` (generation, idempotence, refusals), the six merge-mechanics regressions,
-the whole Feature, Bugfix, Hotfix and
-Release lifecycle against a local bare "GitHub" with a scripted fake `gh`, and a lint
-pass that keeps the code bash-3.2 compatible. CI runs the same suite on ubuntu, macOS
-and Windows.
+the whole Feature, Bugfix, Hotfix and Release lifecycle against a local bare "GitHub"
+with a scripted fake `gh`, and a lint pass that keeps the code bash-3.2 compatible.
+CI runs the same suite on ubuntu, macOS and Windows.
 
-Design and decisions: `docs/architecture.md` (Chinese) and `docs/adr/` (ADR 0001-0012).
+Design and decisions (Chinese): `docs/architecture.md`, `docs/adr/` (ADR 0001-0012) and
+`GLOSSARY.md`.
+
+## License
+
+`wgse-flow` is dual-licensed: you may use it under either the
+[MIT license](LICENSE-MIT) or the [Apache License, Version 2.0](LICENSE-APACHE),
+whichever you prefer.
+
+Unless you explicitly state otherwise, any contribution intentionally submitted for
+inclusion in `wgse-flow` by you, as defined in the Apache-2.0 license, shall be dual
+licensed as above, without any additional terms or conditions.

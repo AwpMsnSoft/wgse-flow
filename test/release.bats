@@ -1,6 +1,6 @@
 load 'lib/setup'
 
-# The Release and Hotfix lifecycle (roadmap stage 4): versions fixed at start, Release
+# The Release and Hotfix lifecycle: versions fixed at start, Release
 # Names read back from history, the two-stage finish (tag, draft GitHub Release,
 # back-merge PR - then cleanup after that PR lands as a merge commit), and everything
 # that must refuse: patches, reused names, squashed landings, conflicting back-merges.
@@ -278,7 +278,7 @@ rl_release_11() {
 
 @test "Releaser membership ignores the case of the team name (the slug is lowercase on GitHub)" {
   wf_lifecycle_repo
-  # the pilot configures the team by its display name, "AwpMsnSoft/Releaser"; the slug is "releaser"
+  # a project may configure the team by its display name; the slug is "releaser"
   # (edited through a new file: BSD sed cannot do `sed -i` without a backup suffix)
   sed 's#^releaser.team = .*#releaser.team = acme/Releasers#' wgse-flow.conf > wgse-flow.conf.new \
     && mv -f wgse-flow.conf.new wgse-flow.conf

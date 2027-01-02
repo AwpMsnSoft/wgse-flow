@@ -114,7 +114,7 @@ link_closes() { # PR_NUMBER ISSUE_NUMBER: give the PR a body that links its issu
 
 @test "check pr degrades the Releaser rule to a note when the token cannot read the team" {
   # GITHUB_TOKEN answers Not Found for an organisation's teams, which must not be
-  # mistaken for "the author is not a member" (found on the pilot's first release PR)
+  # mistaken for "the author is not a member" (found on a real release PR)
   wf_lifecycle_repo
   wf_world GOOD
   wf_fake_pr 9 "release/1.0.0_Ayaka" master OPEN 0 "release: 1.0.0 Ayaka" random-user

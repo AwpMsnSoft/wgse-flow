@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# work.sh - helpers shared by the work-branch commands (feature, bugfix; hotfix and
-# release arrive in stage 4). State is derived here, never stored.
+# work.sh - helpers shared by the work-branch commands (feature, bugfix, hotfix and
+# release). State is derived here, never stored.
 
 [[ -n "${_WF_WORK_LOADED:-}" ]] && return 0
 _WF_WORK_LOADED=1
