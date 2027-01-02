@@ -135,6 +135,12 @@ case "$cmd" in
         apply "$home/user.json" ;;
       user/teams*)              apply "$home/user_teams.json" ;;
       orgs/*/teams/*)
+        if [[ -n "${FAKE_GH_NO_TEAM_READ:-}" ]]; then
+          # what GITHUB_TOKEN answers for an organisation's teams: an installation
+          # token cannot read them - the team itself and the memberships alike
+          echo '{"message":"Not Found","documentation_url":"https://docs.github.com/rest"}' >&2
+          exit 1
+        fi
         if [[ "$ep" == *"/memberships/"* ]]; then
           login=${ep##*/}
           [[ -f "$home/memberships.json" ]] || fail "missing fixture memberships.json"

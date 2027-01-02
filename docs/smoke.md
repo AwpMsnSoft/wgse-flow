@@ -120,6 +120,14 @@ back-merge PR（master → develop）无法以 merge commit 合入只许 squash 
 
 修复后同样三条命令的 `--dry-run` 都过了 Releaser 校验：`release start minor <名>` 以 0 退出（计划从 develop 建立 `release/1.1.0_<名>`，Version 1.1.0）；`release finish` 与 `hotfix finish` 以 3 退出——「没有已合并、等待收尾的发布」，对真实数据的判断是对的（v1.0.0 的 PR 已合并、Tag 已在 develop、分支已删）。试跑之后试验田没有任何变化。
 
+## 真实发布的第一步（2027-01-02）
+
+`release start minor Yae` 与 `release publish` 在试验田上一次通过：`release/1.1.0_Yae` 从 develop 建立，开出 PR #10（`release: 1.1.0 Yae`，master ← release/1.1.0_Yae，label `release`，正文没有 Closes——发布没有 Issue）。
+
+**发现 2：`check` 在 CI 里把真正的 Releaser 挡在了发布 PR 之外。** PR #10 的 `wgse-flow/check` 8 秒就失败：`releaser: MiracleSNeko is not a member of the Releaser team AwpMsnSoft/Releaser`——作者当然是 Releaser。阶段 3 留下的悬案就此有了答案，而且是最坏的那一种：`GITHUB_TOKEN` 是安装令牌，读不了组织的团队，GitHub 对 `GET /orgs/{org}/teams/{slug}/memberships/{user}` 回答的是 **404 Not Found**（不是设想中的 403），而「用户确实不是成员」也表现为 404——两种 404 无法区分，就被误读成了前者。用用户自己的 OAuth 令牌查同一个端点，显示名与小写 slug 都返回 `active`，端点本身没有大小写问题。
+
+修复：先读团队本身（`GET /orgs/{org}/teams/{slug}`）——令牌看不见它，就降级为提示（真正的门禁在 master 的规则集上：只有 Releaser 团队可以更新 master，由 GitHub 服务端执行）；看得见团队，404 才意味着「不是成员」。假 gh 加了 `FAKE_GH_NO_TEAM_READ=1` 来建模这种令牌，配一条回归测试（变异验证过：去掉团队探测，测试立刻变红）。引擎升到 0.5.1。
+
 同一轮里 CI 红过两次，都是测试代码只在 Windows 上跑过的缘故：
 
 - `94845c2`（ubuntu 与 macOS 失败）：一个测试在站在 work clone 里的时候又调了一次建仓夹具，夹具开头的 `rm -rf` 把 shell 当前所在的目录删了。Windows 对被删的当前目录宽容，Linux 与 macOS 的 `getcwd()` 直接失败。夹具现在先离开要删的目录。
@@ -136,4 +144,4 @@ back-merge PR（master → develop）无法以 merge commit 合入只许 squash 
 ## 未验证项
 
 - 发布与热修复的完整流程（各需要两次人工合并）。
-- Release PR 上 `check` 的表现，包括安装令牌查询作者 Releaser 成员资格（`GET /orgs/{org}/teams/{slug}/memberships/{user}`）的返回。
+- back-merge PR 在 develop 上的 `check` 表现（head 为 master 的豁免路径在真机上的样子）。

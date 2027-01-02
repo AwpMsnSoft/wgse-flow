@@ -218,13 +218,21 @@ wf_check_pr() {
 }
 
 # wf_check_releaser_problem AUTHOR SEVERITY: add a finding when the author of a
-# release/hotfix pull request is not in the Releaser team. A lookup that the token
-# cannot perform degrades to a note: GitHub's own rules enforce the real gate.
+# release/hotfix pull request is not in the Releaser team. GitHub answers 404 for a user
+# who is not a member and for a token that may not read the organisation's teams at all
+# alike - and GITHUB_TOKEN, an installation token, belongs to the second class - so the
+# team is read first. When the token cannot see it, the rule degrades to a note: GitHub's
+# own rules enforce the real gate.
 wf_check_releaser_problem() {
   local author=$1 sev=$2 team org slug out rc=0 err
   team=$(wf_cfg releaser.team)
   [[ "$team" == */* ]] || { wf_check_add note releaser "releaser.team is not configured; the author was not checked"; return 0; }
   org=${team%%/*}; slug=${team#*/}
+  slug=$(printf '%s' "$slug" | tr 'A-Z' 'a-z')
+  if ! wf_test gh api "orgs/$org/teams/$slug" --jq .id; then
+    wf_check_add note releaser "could not verify that $author is a Releaser: this token cannot read the team $team${WF_LAST_ERR:+ ($WF_LAST_ERR)}. GitHub's rules enforce it: only the Releaser team may update $(wf_cfg branch.product)"
+    return 0
+  fi
   err=$(mktemp "$WF_TMPDIR/membership.XXXXXX")
   out=$(gh api "orgs/$org/teams/$slug/memberships/$author" --jq .state 2>"$err") || rc=$?
   err=$(<"$err")
