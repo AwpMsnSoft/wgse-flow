@@ -279,7 +279,9 @@ rl_release_11() {
 @test "Releaser membership ignores the case of the team name (the slug is lowercase on GitHub)" {
   wf_lifecycle_repo
   # the pilot configures the team by its display name, "AwpMsnSoft/Releaser"; the slug is "releaser"
-  sed -i 's#^releaser.team = .*#releaser.team = acme/Releasers#' wgse-flow.conf
+  # (edited through a new file: BSD sed cannot do `sed -i` without a backup suffix)
+  sed 's#^releaser.team = .*#releaser.team = acme/Releasers#' wgse-flow.conf > wgse-flow.conf.new \
+    && mv -f wgse-flow.conf.new wgse-flow.conf
   git commit -qm "chore: name the Releaser team by its display name" wgse-flow.conf
   git push -q origin develop
   wf_world GOOD
