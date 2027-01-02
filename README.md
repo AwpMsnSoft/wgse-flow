@@ -4,13 +4,12 @@ A GitFlow-style branch workflow that lands everything on GitHub through pull req
 `wgse-flow` is a single bash script installed as a git subcommand: humans run
 `git wgse-flow`, and AI committers run the same commands with `--agent`.
 
-**Status: stages 1–3 of the roadmap verified on GitHub, stage 4 (Release and Hotfix)
-implemented** (see `docs/architecture.md`, Chinese; the real-GitHub reports are in
+**Status: stages 1–4 of the roadmap complete and verified on a real repository**
+(see `docs/architecture.md`, Chinese; the real-GitHub reports are in
 `docs/smoke.md`). Working
 today: `doctor`, the Feature, Bugfix, Hotfix and Release
 lifecycle (`start`, `publish`, `finish`, `abandon`, `track`, `list`), `status`, `sync`,
-`check` and `--version` / `-h`. The Release and Hotfix commands still await their run
-on a real repository; `init` arrives in the next stage.
+`check` and `--version` / `-h`. `init` arrives in the next stage.
 
 Note: git intercepts `git wgse-flow --help` and looks for a manual page, so use `-h`
 or the `help` command instead.

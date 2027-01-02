@@ -104,7 +104,7 @@ back-merge PR（master → develop）无法以 merge commit 合入只许 squash 
 
 # 阶段 4 真机验证：Release 与 Hotfix 的两段式收尾
 
-进行中：本节随验证推进追加，目前只有动手之前的只读试跑。
+2027-01-02 完成：发布 v1.1.0 Yae 与热修复 v1.1.1 Yae 在试验田上各完整走通一次，路线图阶段 4 的完成标志满足。四个人工合并全部由 MiracleSNeko 在网页上以 **Create a merge commit** 完成（master 与 develop 上都勾了 bypass——GitHub 对这类 PR 显示 "Merging is blocked"，与 P2 的观察一致）。执行引擎为本机安装的 0.5.1；发布 PR 上的检查用的是发布分支 pin 的 v0.5.1。
 
 ## 动手之前的只读试跑（2027-01-02）
 
@@ -128,20 +128,46 @@ back-merge PR（master → develop）无法以 merge commit 合入只许 squash 
 
 修复：先读团队本身（`GET /orgs/{org}/teams/{slug}`）——令牌看不见它，就降级为提示（真正的门禁在 master 的规则集上：只有 Releaser 团队可以更新 master，由 GitHub 服务端执行）；看得见团队，404 才意味着「不是成员」。假 gh 加了 `FAKE_GH_NO_TEAM_READ=1` 来建模这种令牌，配一条回归测试（变异验证过：去掉团队探测，测试立刻变红）。引擎升到 0.5.1。
 
+## 验证结果
+
+发布（Release 1.1.0 Yae）与热修复（Hotfix 1.1.1 Yae）的完整流程；「❌→✅」表示首跑失败、修复后通过：
+
+| # | 验证项 | 结果 |
+|---|---|---|
+| 1 | `release start minor Yae` | ✅ 一次通过：`release/1.1.0_Yae` 从 develop 建立，Version 与 Release Name 写进分支名 |
+| 2 | `release publish` | ✅ PR #10：`release: 1.1.0 Yae`，label `release`，正文无 Closes（发布没有 Issue） |
+| 3 | 发布 PR 的 `check` | ❌→✅ 首跑 8 秒失败（发现 2），0.5.1 修复后通过：title/branch/target 三条 ok，Releaser 降级为提示并附真实错误（404） |
+| 4 | 人工合并发布 PR（bypass + merge commit） | ✅ `ee580d3`，真 merge |
+| 5 | `release finish` 第一段 | ✅ 一次通过，exit 5：附注 Tag `v1.1.0`（主题 `v1.1.0 Yae`）经标签规则集的 Releaser bypass 推送；草稿 Release「v1.1.0 Yae」，变更日志把 merge 落地的 PR #8 按其标题列入 Features、把升 pin 的提交列入 Other changes、略过 v1.0.0 的 back-merge，带 compare 链接；开出 back-merge PR #11 后切回发布分支 |
+| 6 | back-merge PR #11 的 `check`（豁免路径在真机上首验） | ✅ 只查标题，6 秒通过 |
+| 7 | 人工合并 back-merge PR #11（bypass + merge commit） | ✅ `f5abdd2` |
+| 8 | `release finish` 第二段 | ✅ 一次通过，exit 0：校验 develop 包含 v1.1.0，删除分支（本地 + 远端），停在 develop |
+| 9 | 建试验 Issue #12，`hotfix start 12` | ✅ 一次通过：分支从恰好是 v1.1.0 所在的 master 建立，Issue 认领给 MiracleSNeko |
+| 10 | `hotfix publish` | ✅ PR #13：默认标题 `fix: file.txt does not list the current Version (#12)`，label `bug`，正文 `Closes #12`；`check` 六条规则全真跑（title、branch、target、Issue 开放、正文链接 Issue、Releaser 降级），12 秒通过 |
+| 11 | 人工合并热修复 PR #13 | ✅ `fe40582` |
+| 12 | `hotfix finish` 第一段 | ✅ 一次通过，exit 5：Tag `v1.1.1`（主题 `v1.1.1 Yae`——Version 为 1.1 版线的下一 patch，Release Name 从 master 的合并历史读回）；草稿 Release「v1.1.1 Yae」（`### Bug Fixes` + compare `v1.1.0...v1.1.1`）；back-merge PR #14 |
+| 13 | back-merge PR #14 的 `check` | ✅ |
+| 14 | 人工合并 back-merge PR #14 | ✅ `b1334ae` |
+| 15 | `hotfix finish` 第二段 | ✅ 一次通过，exit 0：校验 develop 包含 v1.1.1，删除分支（本地 + 远端），**关闭 Issue #12**——`Closes` 合入的是 master 而非默认分支，GitHub 不会自动关单，由引擎以用户身份关闭并附 PR 链接 |
+
+附带结论：草稿 Release 的 `target_commitish` 显示 develop（默认分支）属正常，发布后挂在 Tag 所指提交上；发布分支上可以用普通提交做收尾期的修正（本次是升 pin），它会进变更日志的 Other changes。
+
 同一轮里 CI 红过两次，都是测试代码只在 Windows 上跑过的缘故：
 
 - `94845c2`（ubuntu 与 macOS 失败）：一个测试在站在 work clone 里的时候又调了一次建仓夹具，夹具开头的 `rm -rf` 把 shell 当前所在的目录删了。Windows 对被删的当前目录宽容，Linux 与 macOS 的 `getcwd()` 直接失败。夹具现在先离开要删的目录。
 - `c1b5db1`（仅 macOS 失败）：新写的回归测试用了 GNU 的 `sed -i 's#…#'`，BSD 的 sed 把脚本当成了备份后缀。改为写新文件再 `mv`。
 
-`ddbd5f0` 起三平台全绿（100 项），标签 v0.5.0 打在这个提交上。
+`ddbd5f0` 起三平台全绿（100 项），标签 v0.5.0 打在这个提交上；发现 2 的修复 `cb9ae8c` 同样三平台全绿（101 项），标签 v0.5.1。
 
 ## 教训
 
 - **写完就去真机上只读地跑一遍。** `--dry-run` 走完所有预检、不动任何东西，却在第一次运行时就暴露了一个会让整个阶段寸步难行的缺陷。
 - **替身要照真实数据的形状造，大小写也算。** 团队名可以带大写，slug 永远是小写：真实 slug 与配置不同名是常态，不是个例。
 - **夹具不要删 shell 正站在里面的目录；测试里不要用 `sed -i`。** 这台 Windows 开发机发现不了，本机也没有 WSL 或容器可用，只有 CI 能判。
+- **安装令牌的能力边界要在真机上问一次。** 「读不了就降级」是设计好的姿态，但「读不了」长什么样（404 还是 403）只有真机会回答；两阶段修复都源于把 GitHub 的回答想当然。
+- **拒绝路径不必在真机上演练。** squash 落地、squash 的 back-merge、冲突的 back-merge 都由集成测试覆盖；真机上走的是正路，故意合错只会污染试验田。
 
 ## 未验证项
 
-- 发布与热修复的完整流程（各需要两次人工合并）。
-- back-merge PR 在 develop 上的 `check` 表现（head 为 master 的豁免路径在真机上的样子）。
+- 拒绝路径（非 merge commit 落地、被 squash 的 back-merge、冲突的 back-merge）未在真机上演练——集成测试已覆盖，演练需要故意合错。
+- 「minor cosmetic」：`check` 的分支规则对发布分支显示 `(issue #none)`，改成显示 Version 与 Release Name 更友好，留给下一版。
