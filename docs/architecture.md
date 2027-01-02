@@ -107,7 +107,7 @@ Contributor 是提交改动的任何人。其中对仓库有写权限的叫 Memb
 
 一个来自真机冒烟的重要事实（ADR 0005 修订）：**bypass 豁免不了「合并方式」规则**。网页的 bypass 按钮固定为规则允许的方法，API 同样拒绝其它方法。所以 develop 不设「仅 squash」：squash 用于工作分支是约定，由 `doctor` 与 `release finish` 的祖先校验兜底；back-merge 由人在网页合并框里选 **Create a merge commit**。master 的「仅 merge commit」没有 bypass，对 Releaser 也生效（均已验证）。
 
-`master-releasers-only` 与 `version-tags` 是两层权限的来源：不在那个 team 里的 Member 即使有写权限，也动不了 master、建不了版本 Tag。规则集模板放在引擎仓库的 `templates/rulesets/` 下，采用方直接导入，team 的数字 id 需替换（`init` 会自动替换）。规则集只对组织名下的仓库可用：公共仓库在 GitHub Free 的组织下就有，私有仓库需要 Team 或 Enterprise 计划。
+`master-releasers-only` 与 `version-tags` 是两层权限的来源：不在那个 team 里的 Member 即使有写权限，也动不了 master、建不了版本 Tag。规则集模板放在引擎仓库的 `templates/rulesets/` 下，采用方直接导入，team 的数字 id 需替换（`init` 会自动替换，并把替换好的文件写进项目的 `.github/wgse-flow/rulesets/`）。规则集只对组织名下的仓库可用：公共仓库在 GitHub Free 的组织下就有，私有仓库需要 Team 或 Enterprise 计划。
 
 ## 4. 引擎的结构
 
@@ -229,6 +229,8 @@ Issue 编号缺省时，交互式列出未认领的开放 Issue 供选择；非�
 
 `init` 生成并刷新三类产物：仓库根目录的 `wgse-flow.conf`，已有配置只补缺省键；`.github/workflows/wgse-flow.yml`；`.agents/skills/wgse-flow/SKILL.md` 与 `.claude/skills/wgse-flow/SKILL.md`，内容相同，Windows 上用复制不用软链。它还在 AGENTS.md 里维护一行指引。`init` 不创建分支，不改仓库设置，结束时打印 3.3 的手工清单。
 
+实现备注（阶段 5）：`init [--team <org>/<team-slug>]` 生成的产物比设计多一类——可直接导入的规则集，写进项目的 `.github/wgse-flow/rulesets/`，其中的 Releaser team 数字 id 与配置里的分支名由引擎替换。team 取自 `--team`（只给 slug 时补上仓库所属的组织）或配置里已有的 `releaser.team`，两者都没有就是用法错误。GitHub 读得到这个 team 时（`GET /orgs/{org}/teams/{slug}`，大小写不敏感），带 `--team` 的调用把配置里的写法改成 GitHub 自己的 slug；读不到时规则集先不生成，其余产物照写，清单里留一条「建好 team 后重跑 init」。两条护栏：凡是要被覆盖的文件，必须已提交且没有未提交改动，未跟踪或带脏改动的文件一律以 exit 3 拒绝——init 丢不掉任何东西；生成物里带着引擎版本标记，比本引擎新的标记或更新的 `WGSE_FLOW_REF` 一律以 exit 3 拒绝——产物只向前走。`WGSE_FLOW_REF` 固定为执行 `init` 的引擎版本。末尾的清单不是一段固定文本：它复用 `doctor` 的 GitHub 侧探测，逐项标出已完成与待办，`--json` 下待办项进 `todo` 数组。`doctor` 对生成物做内容比对——与本引擎渲染出的结果逐字节比较（忽略 CR），缺失、过旧、被手改各自给出指向 `init` 的警告；另新增 `config.team.access`，核对 Releaser team 是否真的有写权限。
+
 `doctor` 核对并报告：bash、git、gh 的版本与登录状态；`origin` 指向的仓库，默认分支是否为 develop；配置文件与 `engine.min_version`；`.github/` 下的 PR 与 Issue 模板是否存在；3.3 的规则集是否齐备、bypass 的 team 是否一致；标签是否存在；生成物是否落后于当前引擎版本；本机残留的 v1 遗产（`.git/config` 里的 `amc-gitflow-rs.*` 键），交互模式下经确认后清除，`--yes` 与 `--agent` 下只报告不清理。
 
 ### 5.9 `check`
@@ -293,7 +295,7 @@ skill 是 `init` 生成进项目仓库的 SKILL.md，跨 Claude Code、Codex、C
 
 从 v1 迁移：v1 把配置与私有状态存在本机 `.git/config` 的 `amc-gitflow-rs.*` 键下。`doctor` 发现它们时列出来，经确认后清除，只动本机。旧命名（没有 Issue 编号的 `feature/<名字>`）的存量分支引擎不接管，照旧用普通 git 收尾。
 
-CI：`check` 工作流按 `engine.min_version` 固定引擎版本安装，权限只开「读内容」与「写 pull request」。
+CI：`check` 工作流固定在执行 `init` 的那个引擎版本上运行，权限只开「读内容」与「写 pull request」。这里偏离了本节原先的写法（「按 `engine.min_version` 固定」）：`engine.min_version` 是成员本机引擎的下限，不是「这个版本适合在 CI 里跑」的判断——试验田就是反例，它的 `min_version` 写着 0.1.0，按它固定会让 `check` 跑在还没有这条命令的引擎上，必需检查永远不出现；0.5.0 虽有这个命令，却带着把真正的 Releaser 挡在发布 PR 之外的缺陷。执行 `init` 的引擎必然不低于 `min_version`，也必然带着当时的修复，所以用它。
 
 ## 9. 测试计划
 
@@ -332,6 +334,8 @@ CI：`check` 工作流按 `engine.min_version` 固定引擎版本安装，权限
 阶段 4 于 2027-01-02 实现（引擎 0.5.0，100 项测试）：Release 与 Hotfix 的全套命令与两段式收尾（新增 `lib/release.sh`）。集成测试对着本地裸仓库与可编排的 gh 替身，覆盖了开始、发布、第一段（打 Tag、变更日志、草稿 Release、back-merge PR、退出码 5）、第二段（校验与清理）、完整的热修复，以及必须拒绝的路径：非 merge commit 落地、被 squash 的 back-merge、冲突的 back-merge、patch 位升级、复用 Release Name、同时进行两个 Release。
 
 这些测试在任何真机运行之前就抓出六处引擎缺陷：release 的 PR 开进了 develop；back-merge PR 的查找因 `sort` 的引号写错而永远落空，每次重跑都再开一个 PR；第二段不带分支名时找不到待收尾的工作；第一段结束时把人留在 master 上，而重跑正是在那里发生；重跑时把自己刚推的 Tag 当成「上一次 back-merge 缺失」；变更日志只取非合并提交，在 PR 以 merge commit 落地的仓库里（试验田正是如此）会得到一份空日志。每条回归测试都用变异验证过：还原缺陷，确认测试变红。装上新引擎后的第一次只读试跑（`--dry-run`）又抓出第七处：团队 slug 在 GitHub 上是小写，而配置里写的是显示名，Releaser 成员校验因此把真正的 Releaser 也拒之门外——替身里的 slug 与配置一字不差，测试发现不了。真机验证随即发现第八处：CI 的安装令牌读不了组织的团队（GitHub 答 404，与「不是成员」无法区分），`check` 把真正的 Releaser 挡在了发布 PR 之外，现先读团队、读不到就降级为提示（0.5.1）——真正的门禁本来就在 master 的规则集上。经过与教训见 `docs/smoke.md`；引擎的三平台 CI 自 `ddbd5f0`（0.5.0）起全绿。完成标志——在真实仓库上完整走通一次发布与一次热修复——已于同日在试验田上满足：发布 v1.1.0 Yae 与热修复 v1.1.1 Yae 各完整走通一次，四次人工合并全部以 Create a merge commit 落地，报告见 `docs/smoke.md`。
+
+阶段 5 于 2027-01-02 实现（引擎 0.6.0）：`init`（`lib/cmd-init.sh`）与 AI Committer skill（`templates/skills/wgse-flow/SKILL.md`，147 行，英文，章节按 §7 的大纲）。实现时的两处取舍记在 5.8 的实现备注与 §8：工作流的 pin 改为「执行 `init` 的引擎版本」，末尾的清单改为复用 `doctor` 探测出的逐项状态。集成测试覆盖生成、幂等、配置补键、拒绝路径（未跟踪的差异文件、更新引擎生成的产物、读不到 team）以及 `doctor` 对生成物的比对。
 
 ## 12. 评审记录
 

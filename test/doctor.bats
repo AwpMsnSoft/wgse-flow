@@ -134,4 +134,24 @@ EOF
   [ "$status" -eq 0 ]
   [ "$(wf_error_ids "$output")" = "" ]
   [ "$(jq -r '[.checks[] | select(.id | startswith("labels.")) | .status] | join(",")' <<<"$output")" = "ok,ok,ok,ok" ]
+  # the team's access is one value per page too: wrapped in an array it would read "["
+  [ "$(jq -r '[.checks[] | select(.id == "config.team.access") | .status][0]' <<<"$output")" = "ok" ]
+}
+
+@test "doctor warns when the Releaser team cannot write to the repository" {
+  wf_repo_with_config
+  wf_world GOOD
+  run --separate-stderr git wgse-flow doctor --json
+  [ "$status" -eq 0 ]
+  [ "$(jq -r '[.checks[] | select(.id == "config.team.access") | .status][0]' <<<"$output")" = "ok" ]
+  # a team that may only read cannot land anything: section 3.3 gives it write access
+  cat > "$FAKE_GH_HOME/repo-teams.json" <<'EOF'
+[{"slug":"releasers","name":"releasers","permission":"pull"}]
+EOF
+  run --separate-stderr git wgse-flow doctor --json
+  [ "$status" -eq 0 ]
+  [ "$(jq -r '[.checks[] | select(.id == "config.team.access") | .status][0]' <<<"$output")" = "warn" ]
+  local detail
+  detail="$(jq -r '[.checks[] | select(.id == "config.team.access") | .detail][0]' <<<"$output")"
+  [[ "$detail" == *"permission=push"* ]]
 }

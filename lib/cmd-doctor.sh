@@ -2,9 +2,13 @@
 # cmd-doctor.sh - `git wgse-flow doctor`: check the environment, the repository and the
 # GitHub-side configuration listed in docs/architecture.md section 3.3.
 
+[[ -n "${_WF_DOCTOR_LOADED:-}" ]] && return 0
+_WF_DOCTOR_LOADED=1
+
 WF_CHECK_IDS=(); WF_CHECK_STATUS=(); WF_CHECK_DETAIL=()
 WF_D_ERRORS=0
 WF_D_WARNINGS=0
+WF_D_STALE=0
 WF_HAVE_GH=0
 WF_HAVE_AUTH=0
 WF_HAVE_REPO=0
@@ -16,10 +20,17 @@ WF_TEAM_ID=""
 wf_d_check() { # ID STATUS DETAIL   (status: ok | warn | error)
   WF_CHECK_IDS+=("$1"); WF_CHECK_STATUS+=("$2"); WF_CHECK_DETAIL+=("$3")
   case $2 in
-    error) WF_D_ERRORS=$((WF_D_ERRORS + 1)); wf_err "[$1] $3" ;;
-    warn)  WF_D_WARNINGS=$((WF_D_WARNINGS + 1)); wf_warn "[$1] $3" ;;
+    error) WF_D_ERRORS=$((WF_D_ERRORS + 1)) ;;
+    warn)  WF_D_WARNINGS=$((WF_D_WARNINGS + 1)) ;;
+  esac
+  # WF_D_QUIET records the finding without printing it (init reuses the probes)
+  if [[ -n "${WF_D_QUIET:-}" ]]; then return 0; fi
+  case $2 in
+    error) wf_err "[$1] $3" ;;
+    warn)  wf_warn "[$1] $3" ;;
     *)     wf_log "  ok [$1] $3" ;;
   esac
+  return 0
 }
 
 wf_checks_json() {
@@ -36,6 +47,8 @@ wf_checks_json() {
 }
 
 wf_cmd_doctor() {
+  # shellcheck source=cmd-init.sh disable=SC1090
+  . "$WF_HOME/lib/cmd-init.sh"
   wf_note "doctor: checking the environment, the repository and the GitHub-side configuration"
   wf_doctor_env
   wf_doctor_repo
@@ -50,7 +63,11 @@ wf_cmd_doctor() {
     wf_fail "$WF_EXIT_FAIL" "doctor found $WF_D_ERRORS error(s) and $WF_D_WARNINGS warning(s)"
   fi
   if [[ $WF_D_WARNINGS -gt 0 ]]; then
-    wf_next "fix the [warning] items above, then run 'git wgse-flow doctor' again"
+    if [[ $WF_D_STALE -gt 0 ]]; then
+      wf_next "run 'git wgse-flow init' to refresh the generated files, then run 'git wgse-flow doctor' again"
+    else
+      wf_next "fix the [warning] items above, then run 'git wgse-flow doctor' again"
+    fi
   else
     wf_next "git wgse-flow init, when this repository is not set up yet"
   fi
@@ -217,6 +234,22 @@ wf_doctor_github() {
         fi
       else
         wf_d_check config.team warn "the repository owner is not an organization; the team bypass cannot be verified against '$team'"
+      fi
+      # how much the team may do in this repository (architecture 3.3: write access);
+      # one value per page, never an array: gh runs the filter once per page
+      local slug_lc access="" arc=0
+      slug_lc=$(printf '%s' "$slug" | tr 'A-Z' 'a-z')
+      wf_capture access gh api "repos/{owner}/{repo}/teams" --paginate \
+        --jq ".[] | select((.slug | ascii_downcase)==\"$slug_lc\") | .permission" || arc=$?
+      access=${access%%$'\n'*}
+      if [[ $arc -ne 0 ]]; then
+        wf_d_check config.team.access warn "cannot read the Releaser team's access to this repository (${WF_LAST_ERR:-unknown})"
+      else
+        case $access in
+          push|admin) wf_d_check config.team.access ok "the Releaser team has '$access' access to this repository" ;;
+          "") wf_d_check config.team.access warn "the Releaser team has no access to this repository yet: gh api --method PUT orgs/$org/teams/$slug/repos/$WF_REPO_FULL -F permission=push" ;;
+          *) wf_d_check config.team.access warn "the Releaser team has only '$access' access to this repository: gh api --method PUT orgs/$org/teams/$slug/repos/$WF_REPO_FULL -F permission=push" ;;
+        esac
       fi
     else
       wf_d_check config.team warn "cannot read team '$team' through gh (${WF_LAST_ERR:-unknown}); is it an organization team you belong to?"
@@ -467,16 +500,7 @@ wf_doctor_files() {
   else
     wf_d_check files.issue_templates warn "no issue templates under .github/ (issues are the team's task and bug units)"
   fi
-  if [[ -f "$gh_dir/workflows/wgse-flow.yml" ]]; then
-    wf_d_check files.workflow ok "check workflow found"
-  else
-    wf_d_check files.workflow warn "no check workflow; run 'git wgse-flow init'"
-  fi
-  if [[ -f "$WF_ROOT/.agents/skills/wgse-flow/SKILL.md" && -f "$WF_ROOT/.claude/skills/wgse-flow/SKILL.md" ]]; then
-    wf_d_check files.skill ok "AI committer skill found"
-  else
-    wf_d_check files.skill warn "no AI committer skill; run 'git wgse-flow init'"
-  fi
+  wf_doctor_artifacts
 }
 
 wf_doctor_v1() {

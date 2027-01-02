@@ -9,11 +9,12 @@
 #   - bash 3.2 compatible (macOS ships it). No jq: structured output goes through gh --jq.
 #     Empty-array expansions always use the "${arr[@]+${arr[@]}}" idiom (set -u on bash 3.2).
 
-WF_VERSION="0.5.1"
+WF_VERSION="0.6.0"
 WF_CONFIG_NAME="wgse-flow.conf"
 WF_CHECK_NAME="wgse-flow/check"
 WF_GH_MIN_VERSION="2.53.0"   # `gh pr update-branch` (used by sync) first shipped in 2.53.0 (2024-07-17); the other gh calls the engine makes are older
 WF_GIT_MIN_VERSION="2.38.0"  # `git merge-tree --write-tree`, the back-merge dry run in release/hotfix finish (2022-10)
+WF_CR=$'\r'                 # templates and generated files are compared without CR bytes
 
 WF_EXIT_OK=0
 WF_EXIT_FAIL=1
@@ -138,6 +139,17 @@ wf_result_raw() {
   WF_RAW+=("$1" "$2")
 }
 
+# wf_json_list VALUES...: a JSON array of strings.
+wf_json_list() {
+  local out="[" sep="" v j
+  for v in "$@"; do
+    wf_json_string j "$v"
+    out+="$sep$j"
+    sep=","
+  done
+  printf '%s]' "$out"
+}
+
 # ---- child processes ---------------------------------------------------------
 
 wf_tmp_init() {
@@ -211,13 +223,12 @@ wf_find_root() {
 
 wf_config_path() { printf '%s/%s' "$WF_ROOT" "$WF_CONFIG_NAME"; }
 
-# wf_config_load: read wgse-flow.conf from the work tree root. Returns 1 when the file
-# is missing and 2 when a line is malformed (message in WF_LAST_ERR).
-wf_config_load() {
-  local path line key value n=0
+# wf_config_parse FILE: read a configuration file into WF_CONF_KEYS / WF_CONF_VALUES.
+# Returns 1 when the file is missing and 2 when a line is malformed (message in WF_LAST_ERR).
+wf_config_parse() {
+  local path=$1 line key value n=0
   WF_CONF_KEYS=(); WF_CONF_VALUES=()
-  [[ -n "$WF_ROOT" ]] || return 1
-  path="$(wf_config_path)"
+  [[ -n "$path" ]] || return 1
   [[ -f "$path" ]] || return 1
   while IFS= read -r line || [[ -n "$line" ]]; do
     n=$((n+1))
@@ -236,6 +247,13 @@ wf_config_load() {
     WF_CONF_KEYS+=("$key"); WF_CONF_VALUES+=("$value")
   done < "$path"
   return 0
+}
+
+# wf_config_load: read wgse-flow.conf from the work tree root. Returns 1 when the file
+# is missing and 2 when a line is malformed (message in WF_LAST_ERR).
+wf_config_load() {
+  [[ -n "$WF_ROOT" ]] || return 1
+  wf_config_parse "$(wf_config_path)"
 }
 
 # wf_default KEY: print the built-in default, or return 1 when the key has none.
@@ -296,7 +314,7 @@ wf_usage() {
 usage: git wgse-flow [--agent] [--mode strict|permissive] [--yes] [--dry-run] [--json] COMMAND [ARGS]
 
 commands:
-  init                         set up this project (config, check workflow, skill)
+  init [--team ORG/SLUG]        generate the config, check workflow, skill and rulesets
   doctor                       check the environment, the repository and GitHub settings
   feature|bugfix|hotfix|release start|publish|finish|abandon|track|list
   status [BRANCH]              where a work branch is and what to do next

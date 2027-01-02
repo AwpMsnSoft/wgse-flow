@@ -184,6 +184,9 @@ case "$cmd" in
         apply "$home/rulesets/${ep##*/}.json" ;;
       'repos/{owner}/{repo}/labels')
         apply "$home/labels.json" ;;
+      'repos/{owner}/{repo}/teams')
+        # the teams that have access to this repository, with their permission
+        apply "$home/repo-teams.json" ;;
       'repos/{owner}/{repo}/rules/branches/'*)
         apply "$home/rules-branches/${ep##*/}.json" ;;
       *) fail "no fixture for api endpoint '$ep'" ;;

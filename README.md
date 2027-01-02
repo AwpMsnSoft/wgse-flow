@@ -4,12 +4,12 @@ A GitFlow-style branch workflow that lands everything on GitHub through pull req
 `wgse-flow` is a single bash script installed as a git subcommand: humans run
 `git wgse-flow`, and AI committers run the same commands with `--agent`.
 
-**Status: stages 1–4 of the roadmap complete and verified on a real repository**
-(see `docs/architecture.md`, Chinese; the real-GitHub reports are in
-`docs/smoke.md`). Working
-today: `doctor`, the Feature, Bugfix, Hotfix and Release
+**Status: stages 1–4 of the roadmap complete and verified on a real repository; stage 5
+(`init` and the AI committer skill) is implemented** (see `docs/architecture.md`, Chinese;
+the real-GitHub reports are in `docs/smoke.md`). Working
+today: `init`, `doctor`, the Feature, Bugfix, Hotfix and Release
 lifecycle (`start`, `publish`, `finish`, `abandon`, `track`, `list`), `status`, `sync`,
-`check` and `--version` / `-h`. `init` arrives in the next stage.
+`check` and `--version` / `-h`.
 
 Note: git intercepts `git wgse-flow --help` and looks for a manual page, so use `-h`
 or the `help` command instead.
@@ -36,6 +36,7 @@ with the `workflow` scope (`gh auth refresh -h github.com -s workflow`).
 ## Usage
 
 ```bash
+git wgse-flow init --team <org>/<team-slug>   # generate config, workflow, skill, rulesets
 git wgse-flow doctor                    # environment, repo and GitHub-side configuration
 git wgse-flow feature start <issue>     # branch from develop, claim the issue
 git wgse-flow feature publish           # push, open or update the pull request
@@ -69,6 +70,19 @@ only), `--json` (one JSON object on stdout; progress on stderr) and `--agent` (t
 committer boundary: strict by default). Exit codes: 0 ok, 1 failed, 2 usage, 3
 precheck, 4 permission, 5 waiting on GitHub, 6 external command failed (rerun resumes).
 
+`init` writes what a project needs to run the workflow, all from the engine's templates:
+`wgse-flow.conf` (created, or completed with the keys it lacks), the check workflow
+`.github/workflows/wgse-flow.yml` pinned at this engine version, the AI committer skill
+as two identical copies at `.agents/skills/wgse-flow/SKILL.md` and
+`.claude/skills/wgse-flow/SKILL.md`, one pointer line in `AGENTS.md`, and the five
+importable rulesets under `.github/wgse-flow/rulesets/` with the Releaser team's numeric
+id and the configured branch names substituted. It creates no branch and changes no
+repository setting: it ends with the GitHub-side checklist and marks what is still open.
+It never overwrites a file that git could not bring back (uncommitted or untracked
+edits stop it with exit 3) and never moves a generated file back to an older engine
+version. Rerun it after an upgrade: `doctor` compares every generated file with what the
+engine renders and names `init` when one is missing, older or edited.
+
 `doctor` checks, among other things, that `develop` is the GitHub default branch, that
 all three merge methods are enabled (the rulesets do the restricting), that the five
 rulesets from the design exist with the right rules and Releaser bypass, that `v*`
@@ -96,7 +110,8 @@ rulesets.
 
 The suite covers the pure functions (versions, slugs, titles), the CLI contract
 (exit codes, `--json`, the AI strict-mode boundary), `doctor` against a scripted fake
-`gh`, the six merge-mechanics regressions, the whole Feature, Bugfix, Hotfix and
+`gh`, `init` (generation, idempotence, refusals), the six merge-mechanics regressions,
+the whole Feature, Bugfix, Hotfix and
 Release lifecycle against a local bare "GitHub" with a scripted fake `gh`, and a lint
 pass that keeps the code bash-3.2 compatible. CI runs the same suite on ubuntu, macOS
 and Windows.

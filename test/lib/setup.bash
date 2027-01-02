@@ -99,6 +99,9 @@ EOF
   cat > "$FAKE_GH_HOME/team.json" <<'EOF'
 {"id":777,"slug":"releasers","name":"releasers"}
 EOF
+  cat > "$FAKE_GH_HOME/repo-teams.json" <<'EOF'
+[{"slug":"releasers","name":"releasers","permission":"push"}]
+EOF
   printf '%s\n' "$teams" > "$FAKE_GH_HOME/user_teams.json"
 }
 
@@ -123,6 +126,16 @@ label.hotfix = bug
 label.release = release
 engine.min_version = 0.1.0
 EOF
+  cd "$dir"
+}
+
+# wf_init_repo: a scratch repository without a configuration file; cd into it.
+wf_init_repo() {
+  local dir="$WF_TEST_TMP/init-repo"
+  git init -q -b master "$dir"
+  git -C "$dir" config user.email "test@example.com"
+  git -C "$dir" config user.name "test"
+  git -C "$dir" remote add origin "https://github.com/acme/vn-engine.git"
   cd "$dir"
 }
 

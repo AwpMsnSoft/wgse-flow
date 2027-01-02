@@ -1,6 +1,14 @@
 # Ruleset templates for adopting projects
 
-Import these on GitHub (Repository → Settings → Rules → Rulesets → **Import ruleset**)
+`git wgse-flow init` writes importable copies of these into the project, at
+`.github/wgse-flow/rulesets/`, with the Releaser team's numeric id and the configured
+branch names substituted. Import them on GitHub (Repository → Settings → Rules →
+Rulesets → **Import ruleset**) or with
+
+```bash
+gh api --method POST repos/<owner>/<repo>/rulesets --input .github/wgse-flow/rulesets/develop-core.json
+```
+
 in this order. The `check` workflow must exist and pass **before** step 1 is imported:
 a required status check that never appears deadlocks every pull request, and the fix
 cannot land either (the smoke test hit exactly this on 2026-12-31).
@@ -22,13 +30,12 @@ cannot land either (the smoke test hit exactly this on 2026-12-31).
 4. `master-releasers-only.json` — only the Releaser team may update master.
 5. `version-tags.json` — only the Releaser team may create, update or delete `v*` tags.
 
-Before importing, replace the bypass `actor_id` placeholder `0` in
-`develop-approvals.json`, `master-releasers-only.json` and `version-tags.json` with
-your Releaser team's numeric id:
+The templates carry the placeholder `actor_id: 0` where a ruleset needs the Releaser
+team's numeric id; run
 
 ```bash
 gh api orgs/<org>/teams/<team-slug> --jq .id
 ```
 
-`git wgse-flow init` performs this substitution automatically (roadmap stage 5), and
-`git wgse-flow doctor` verifies the imported rulesets against this layout.
+to look one up by hand. `git wgse-flow init` performs this substitution automatically,
+and `git wgse-flow doctor` verifies the imported rulesets against this layout.

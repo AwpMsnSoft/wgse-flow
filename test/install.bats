@@ -7,6 +7,8 @@ load 'lib/setup'
   [[ "$output" == *"installed: $dir"* ]]
   [[ "$output" == *"verified: git wgse-flow --version runs"* ]]
   [ -x "$dir/git-wgse-flow" ]
+  [ -f "$dir/templates/skills/wgse-flow/SKILL.md" ]
+  [ -f "$dir/templates/rulesets/version-tags.json" ]
 }
 
 @test "install.sh prints a PowerShell hint with a usable path form" {
