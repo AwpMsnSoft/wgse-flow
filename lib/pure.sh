@@ -76,7 +76,7 @@ release_name_ok() {
 
 # release_resolve SPEC [CURRENT_VERSION]: print the Version a Release starts with.
 # SPEC is minor, major, or an explicit X.Y.0. A patch bump is refused: patches come
-# only from Hotfix (ADR 0008). CURRENT_VERSION is empty when the repo has no tag yet,
+# only from Hotfix. CURRENT_VERSION is empty when the repo has no tag yet,
 # and then only an explicit X.Y.0 is accepted.
 release_resolve() {
   local spec=$1 current=${2:-}
@@ -179,7 +179,7 @@ title_parse() {
   TITLE_DESC=${BASH_REMATCH[5]}
 }
 
-# title_types_for KIND: print the allowed Conventional Commits types (ADR 0012).
+# title_types_for KIND: print the Conventional Commits types allowed for the kind.
 title_types_for() {
   case $1 in
     feature) echo "$WF_CC_TYPES_FEATURE" ;;

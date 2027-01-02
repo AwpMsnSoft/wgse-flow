@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # release.sh - what Release and Hotfix add to the work-branch lifecycle: versions and
-# tags, Release Names, the changelog and the two-stage finish (ADR 0001, 0004, 0005,
-# 0008). Nothing is stored: the current Version is the highest vX.Y.Z tag on the Product
-# Branch, and Release Names are read back from merge commits and tag messages.
+# tags, Release Names, the changelog and the two-stage finish. Nothing is stored: the
+# current Version is the highest vX.Y.Z tag on the Product Branch, and Release Names
+# are read back from merge commits and tag messages.
 
 [[ -n "${_WF_RELEASE_LOADED:-}" ]] && return 0
 _WF_RELEASE_LOADED=1
@@ -107,7 +107,7 @@ wf_release_name_used() {
 
 # ---- role ---------------------------------------------------------------------------
 
-# wf_require_releaser COMMAND: Release and Hotfix are Releaser work (ADR 0010). Exit 4
+# wf_require_releaser COMMAND: Release and Hotfix are Releaser work. Exit 4
 # when the logged-in user is not in the configured team, or when that cannot be verified.
 wf_require_releaser() {
   wf_is_releaser && return 0
@@ -301,7 +301,7 @@ wf_changelog_entry() {
 # ---- release start ----------------------------------------------------------------------
 
 # wf_release_start <minor|major|X.Y.0> <Name>: open the next Version Line from the Develop
-# Branch. The Version is fixed here and becomes part of the branch name (ADR 0004).
+# Branch. The Version is fixed here and becomes part of the branch name.
 wf_release_start() {
   local spec="" name="" a
   while [[ $# -gt 0 ]]; do
@@ -361,7 +361,7 @@ wf_release_start() {
 
 # ---- the two-stage finish ----------------------------------------------------------------
 
-# wf_ship_finish KIND [BRANCH]: finish a Release or a Hotfix (architecture 5.6). The
+# wf_ship_finish KIND [BRANCH]: finish a Release or a Hotfix in two stages. The
 # state on GitHub decides the stage. First stage: prove the merge was a true merge, tag
 # the merge commit, write the release notes, create the draft GitHub Release, open the
 # back-merge PR and stop with exit 5. Second stage, once that PR is merged: prove the
@@ -452,10 +452,10 @@ wf_ship_finish() {
 
   # ---- first stage ----
   if [[ $tag_local -eq 0 ]]; then
-    # a true merge: the head of the branch must be in the Product Branch's history (ADR 0001)
+    # a true merge: the head of the branch must be in the Product Branch's history
     git cat-file -e "$pr_head^{commit}" 2>/dev/null || git fetch -q origin "$pr_head" 2>/dev/null || true
     if ! git merge-base --is-ancestor "$pr_head" "$merge_sha" 2>/dev/null; then
-      wf_fail "$WF_EXIT_FAIL" "refusing to tag $version: $prd does not contain the head of $branch, so PR #$PR_NUMBER did not land as a merge commit (ADR 0001). Nothing was changed. Recovery: revert that commit on $prd through a pull request, merge $branch again with 'Create a merge commit', then run 'git wgse-flow $kind finish' again"
+      wf_fail "$WF_EXIT_FAIL" "refusing to tag $version: $prd does not contain the head of $branch, so PR #$PR_NUMBER did not land as a merge commit. Nothing was changed. Recovery: revert that commit on $prd through a pull request, merge $branch again with 'Create a merge commit', then run 'git wgse-flow $kind finish' again"
     fi
   fi
   wf_step "switch to $prd" wf_checkout_step "$prd"

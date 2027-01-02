@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # cmd-init.sh - `git wgse-flow init [--team <org>/<team-slug>]`: generate and refresh
-# what a project needs to run the workflow, then print the GitHub-side checklist of
-# architecture 3.3 with what is still open.
+# what a project needs to run the workflow, then print the GitHub-side checklist with
+# what is still open.
 #
 # What init writes, all from the engine's templates:
 #   wgse-flow.conf                     - created, or completed with the keys it lacks
@@ -269,8 +269,8 @@ wf_init_item() {
   fi
 }
 
-# wf_init_checklist: the GitHub-side checklist of architecture 3.3 with what is still
-# open. The probes are the doctor's own, run silently; init changes nothing here.
+# wf_init_checklist: the GitHub-side checklist with what is still open. The probes are
+# the doctor's own, run silently; init changes nothing here.
 wf_init_checklist() {
   WF_INIT_TODO=()
   local repo=$WF_GH_REPO dev prd org slug cmd
@@ -285,7 +285,7 @@ wf_init_checklist() {
   wf_doctor_files
   WF_D_QUIET=""
 
-  wf_log "GitHub-side checklist (docs/architecture.md, section 3.3):"
+  wf_log "GitHub-side checklist:"
   if wf_init_pushed; then
     wf_init_item 1 1 "the generated files are committed and identical on origin/$dev and origin/$prd"
   else

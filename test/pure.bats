@@ -112,7 +112,7 @@ load 'lib/setup'
   [ "$status" -ne 0 ]
 }
 
-@test "title types are assigned to kinds (ADR 0012)" {
+@test "title types are assigned to kinds" {
   title_check feature "feat: x"
   [ "$?" -eq 0 ]
   title_check feature "chore(deps): x"

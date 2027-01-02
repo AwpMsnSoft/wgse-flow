@@ -1,7 +1,7 @@
 load 'lib/setup'
 
-# Regression tests for the merge-mechanics findings behind ADR 0001. All six cases were
-# first run by hand on 2026-12-31; these tests pin them.
+# Regression tests for the merge mechanics behind the landing strategy: squash into
+# develop, merge commits into master, the back-merge as a true merge.
 
 mm_init() { # DIR
   git init -q -b master "$1"

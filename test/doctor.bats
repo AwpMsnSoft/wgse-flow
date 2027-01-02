@@ -144,7 +144,7 @@ EOF
   run --separate-stderr git wgse-flow doctor --json
   [ "$status" -eq 0 ]
   [ "$(jq -r '[.checks[] | select(.id == "config.team.access") | .status][0]' <<<"$output")" = "ok" ]
-  # a team that may only read cannot land anything: section 3.3 gives it write access
+  # a team that may only read cannot land anything: the workflow needs write access
   cat > "$FAKE_GH_HOME/repo-teams.json" <<'EOF'
 [{"slug":"releasers","name":"releasers","permission":"pull"}]
 EOF

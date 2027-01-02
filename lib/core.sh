@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # core.sh - shared machinery for wgse-flow. Sourced by git-wgse-flow; never run directly.
 #
-# Invariants (see docs/architecture.md):
+# Invariants:
 #   - stdout carries exactly one thing: the JSON object when --json is given, the final
 #     summary otherwise. Everything child processes print goes to stderr.
 #   - the engine keeps no state. Everything is derived from git and GitHub.

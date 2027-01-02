@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # cmd-doctor.sh - `git wgse-flow doctor`: check the environment, the repository and the
-# GitHub-side configuration listed in docs/architecture.md section 3.3.
+# GitHub-side configuration the workflow depends on: the default branch, the merge
+# methods, the rulesets and the Releaser team, plus the files `init` generates.
 
 [[ -n "${_WF_DOCTOR_LOADED:-}" ]] && return 0
 _WF_DOCTOR_LOADED=1
@@ -235,7 +236,7 @@ wf_doctor_github() {
       else
         wf_d_check config.team warn "the repository owner is not an organization; the team bypass cannot be verified against '$team'"
       fi
-      # how much the team may do in this repository (architecture 3.3: write access);
+      # how much the team may do in this repository (the workflow needs write access);
       # one value per page, never an array: gh runs the filter once per page
       local slug_lc access="" arc=0
       slug_lc=$(printf '%s' "$slug" | tr 'A-Z' 'a-z')
@@ -406,7 +407,7 @@ wf_doctor_rulesets() {
   if [[ $has_squash -eq 1 && $has_merge -eq 1 && $has_rebase -eq 0 ]]; then
     wf_d_check "rulesets.$dev.methods" ok "$dev allows squash and merge commits (work lands squashed by convention; the back-merge uses a merge commit)"
   else
-    wf_d_check "rulesets.$dev.methods" error "$dev must allow squash and merge commits and forbid rebase: GitHub does not let a bypass actor escape the merge-type rule, so squash-only there would make the back-merge impossible (ADR 0005)"
+    wf_d_check "rulesets.$dev.methods" error "$dev must allow squash and merge commits and forbid rebase: GitHub does not let a bypass actor escape the merge-type rule, so squash-only there would make the back-merge impossible"
   fi
   if [[ -n "$SCAN_APPROVALS" ]]; then
     if [[ $SCAN_APPROVALS_BYPASS -eq 1 ]]; then
@@ -414,7 +415,7 @@ wf_doctor_rulesets() {
     elif [[ $SCAN_UNVERIFIABLE -eq 1 ]]; then
       wf_d_check "rulesets.$dev.bypass" warn "cannot verify the Releaser team bypass (no permission to read the ruleset's bypass list)"
     else
-      wf_d_check "rulesets.$dev.bypass" error "approvals are required on $dev but the Releaser team cannot bypass them; the back-merge would wait for a review (ADR 0005)"
+      wf_d_check "rulesets.$dev.bypass" error "approvals are required on $dev but the Releaser team cannot bypass them; the back-merge would wait for a review"
     fi
   else
     wf_d_check "rulesets.$dev.approvals" warn "no required approvals on $dev (fine for a small team; add them with a Releaser bypass when reviewers join)"
@@ -433,11 +434,11 @@ wf_doctor_rulesets() {
   elif [[ $SCAN_UNVERIFIABLE -eq 1 ]]; then
     wf_d_check "rulesets.$master.updates" warn "cannot verify who may update $master (no permission to read the bypass list)"
   else
-    wf_d_check "rulesets.$master.updates" error "$master has no 'Restrict updates' rule limited to the Releaser team (ADR 0010)"
+    wf_d_check "rulesets.$master.updates" error "$master has no 'Restrict updates' rule limited to the Releaser team"
   fi
   case ",$SCAN_MERGE," in
     *",merge,"*) wf_d_check "rulesets.$master.merge" ok "$master is merge-commit-only" ;;
-    *) wf_d_check "rulesets.$master.merge" error "$master is not restricted to merge commits; squash or rebase there would break the back-merge (ADR 0001)" ;;
+    *) wf_d_check "rulesets.$master.merge" error "$master is not restricted to merge commits; squash or rebase there would break the back-merge" ;;
   esac
   [[ $SCAN_NFF -eq 1 ]] && wf_d_check "rulesets.$master.force_push" ok "force pushes are blocked on $master" || wf_d_check "rulesets.$master.force_push" error "force pushes are not blocked on $master"
   [[ "$SCAN_CONTEXTS" == *"$WF_CHECK_NAME"* ]] || wf_d_check "rulesets.$master.check" warn "the required status check '$WF_CHECK_NAME' is missing on $master"
@@ -482,7 +483,7 @@ wf_doctor_tag_rules() {
       break
     fi
   done <<< "$list"
-  [[ $found -eq 1 ]] || wf_d_check "rulesets.tags" error "no ruleset restricts the creation of 'v*' tags to the Releaser team (ADR 0010)"
+  [[ $found -eq 1 ]] || wf_d_check "rulesets.tags" error "no ruleset restricts the creation of 'v*' tags to the Releaser team"
 }
 
 # ---- generated files and v1 leftovers ---------------------------------------

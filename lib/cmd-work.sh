@@ -205,7 +205,7 @@ wf_work_publish() {
   ahead=$(git rev-list --count "origin/$WF_BASE..$branch" 2>/dev/null) || wf_fail "$WF_EXIT_PRECHECK" "origin/$WF_BASE does not exist"
   [[ "$ahead" -ge 1 ]] || wf_fail "$WF_EXIT_PRECHECK" "$branch has no commits ahead of $WF_BASE; nothing to publish"
   if [[ "$kind" == release || "$kind" == hotfix ]]; then
-    # master takes one Release or Hotfix at a time (architecture 5.4)
+    # master takes one Release or Hotfix at a time
     local other other_n other_b
     other=$(wf_other_open_pr_to_product "$kind" "$branch") || other=""
     if [[ -n "$other" ]]; then
