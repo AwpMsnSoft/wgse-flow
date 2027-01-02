@@ -118,13 +118,20 @@ back-merge PR（master → develop）无法以 merge commit 合入只许 squash 
 
 **发现 1：团队的 slug 是小写的，配置里写的却是显示名。** 试验田的 `wgse-flow.conf` 写着 `releaser.team = AwpMsnSoft/Releaser`（团队显示名），GitHub 上真实的 slug 是 `releaser`。`doctor` 一直报 ok，因为它用 `GET /orgs/{org}/teams/{slug}` 解析团队，这个端点不区分大小写（传显示名也返回 `slug: releaser, name: Releaser`）；`wf_is_releaser` 却把 `user/teams[].slug` 与配置做精确比较，结果四个 Release / Hotfix 命令在真实 GitHub 上全部以 exit 4 拒绝。测试替身里的 slug 与配置一字不差，所以 100 项测试全绿也没暴露。修复：两侧各转小写再比较（jq 的 `ascii_downcase`，gh 内置的 gojq 支持，已对真实 API 验证），并补一条用显示名配置的回归测试。
 
-同一轮里 CI 还红过一次（提交 `94845c2`，ubuntu 与 macOS 失败、Windows 通过）：一个测试在站在 work clone 里的时候又调了一次建仓夹具，夹具开头的 `rm -rf` 把 shell 当前所在的目录删了。Windows 对被删的当前目录宽容，Linux 与 macOS 的 `getcwd()` 直接失败。夹具现在先离开要删的目录。
+修复后同样三条命令的 `--dry-run` 都过了 Releaser 校验：`release start minor <名>` 以 0 退出（计划从 develop 建立 `release/1.1.0_<名>`，Version 1.1.0）；`release finish` 与 `hotfix finish` 以 3 退出——「没有已合并、等待收尾的发布」，对真实数据的判断是对的（v1.0.0 的 PR 已合并、Tag 已在 develop、分支已删）。试跑之后试验田没有任何变化。
+
+同一轮里 CI 红过两次，都是测试代码只在 Windows 上跑过的缘故：
+
+- `94845c2`（ubuntu 与 macOS 失败）：一个测试在站在 work clone 里的时候又调了一次建仓夹具，夹具开头的 `rm -rf` 把 shell 当前所在的目录删了。Windows 对被删的当前目录宽容，Linux 与 macOS 的 `getcwd()` 直接失败。夹具现在先离开要删的目录。
+- `c1b5db1`（仅 macOS 失败）：新写的回归测试用了 GNU 的 `sed -i 's#…#'`，BSD 的 sed 把脚本当成了备份后缀。改为写新文件再 `mv`。
+
+`ddbd5f0` 起三平台全绿（100 项），标签 v0.5.0 打在这个提交上。
 
 ## 教训
 
 - **写完就去真机上只读地跑一遍。** `--dry-run` 走完所有预检、不动任何东西，却在第一次运行时就暴露了一个会让整个阶段寸步难行的缺陷。
 - **替身要照真实数据的形状造，大小写也算。** 团队名可以带大写，slug 永远是小写：真实 slug 与配置不同名是常态，不是个例。
-- **夹具不要删 shell 正站在里面的目录。** 这台 Windows 开发机发现不了，本机也没有 WSL 或容器可用，只有 CI 能判。
+- **夹具不要删 shell 正站在里面的目录；测试里不要用 `sed -i`。** 这台 Windows 开发机发现不了，本机也没有 WSL 或容器可用，只有 CI 能判。
 
 ## 未验证项
 
